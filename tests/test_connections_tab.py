@@ -50,6 +50,7 @@ class ConnectionsTabTest(unittest.TestCase):
         tgt.input[tgt_idx].in_lines.append(line)
         self.container.scene.addItem(line)
         self.container.update_components_editability()
+        self.container.refresh_all_connections()
         return line
 
     def rows(self, node):
@@ -59,7 +60,7 @@ class ConnectionsTabTest(unittest.TestCase):
         for r in range(layout.rowCount()):
             label = layout.itemAt(r, QFormLayout.LabelRole).widget().text()
             row = layout.itemAt(r, QFormLayout.FieldRole).layout()
-            result.append((label, row.itemAt(0).widget().text(), row.itemAt(1).widget().isEnabled()))
+            result.append((label, row.itemAt(0).widget().currentText(), row.itemAt(1).widget().isEnabled()))
         return result
 
     def button(self, node, row):

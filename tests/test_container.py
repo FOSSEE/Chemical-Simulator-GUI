@@ -698,6 +698,34 @@ class TestDynamicComponentEditability(ContainerTestBase):
         self.container.graphics.scene = None
         self.container.update_components_editability()  # must not raise
 
+    def test_invalidate_simulation_state_resets_all_components(self):
+        """Topology changes must invalidate the previous flowsheet simulation."""
+        mixer = self.add_node(Mixer())
+        stream = self.add_node(MaterialStream())
+        self.connect(mixer, 0, stream, 0)
+
+        # Simulate a previously successful simulation.
+        self.container.simulation_successful = True
+        mixer.simulation_valid = True
+        stream.simulation_valid = True
+
+        self.container.update_components_editability()
+
+        # Output stream should initially be read-only.
+        self.assertFalse(stream.dock_widget.comboBox.isEnabled())
+
+        # Invalidate the previous simulation.
+        self.container.invalidate_simulation_state()
+
+        # Verify the entire flowsheet simulation is invalidated.
+        self.assertFalse(self.container.simulation_successful)
+        self.assertFalse(mixer.simulation_valid)
+        self.assertFalse(stream.simulation_valid)
+
+        # Verify the output stream becomes editable.
+        self.assertTrue(stream.dock_widget.comboBox.isEnabled())
+        self.assertTrue(stream.dock_widget.pushButton_2.isEnabled())
+
     def test_editability_update_skips_nodes_without_dock_widget(self):
         heater = self.add_node(Heater())
         s1 = self.add_node(MaterialStream())
@@ -705,11 +733,12 @@ class TestDynamicComponentEditability(ContainerTestBase):
         heater.dock_widget = None
 
         self.container.update_components_editability()
+        self.container.refresh_all_connections()
 
         # Other nodes are still processed: the stream's Connections tab shows the heater
         row = s1.dock_widget.connections_layout.itemAt(0, QFormLayout.FieldRole).layout()
         upstream = row.itemAt(0).widget()
-        self.assertEqual(upstream.text(), heater.name)
+        self.assertEqual(upstream.currentText(), heater.name)
 
     def test_editability_update_survives_scene_errors(self):
         with patch.object(self.container.scene, "items", side_effect=RuntimeError("scene deleted")):

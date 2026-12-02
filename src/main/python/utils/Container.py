@@ -4,7 +4,7 @@ import threading
 import html
 import os, sys
 
-from PyQt5.QtCore import QObject, pyqtSignal, Qt
+from PyQt5.QtCore import QObject, pyqtSignal, Qt, QTimer
 from PyQt5.QtWidgets import QApplication, QMainWindow, QTableWidget
 from PyQt5.QtGui import QCursor
 
@@ -60,6 +60,38 @@ class Container(QObject):
         now = datetime.datetime.now()
         return f"{now.hour}:{now.minute}:{now.second}"
 
+    def invalidate_simulation_state(self):
+        """
+        Invalidate previous simulation results whenever
+        the flowsheet topology changes.
+        """
+        try:
+            self.simulation_successful = False
+
+            if self.graphics is None:
+                return
+
+            for item in list(lst):
+                if not isinstance(item, NodeItem):
+                    continue
+
+                if getattr(item, "container", None) is not self:
+                    continue
+
+                item.simulation_valid = False
+
+            self.update_components_editability()
+
+            print(
+                "[DEBUG] Simulation invalidated due to flowsheet topology change."
+            )
+
+        except Exception as e:
+            print(
+                "[DEBUG] Failed to invalidate simulation state:",
+                e
+            )
+
     # ----------------- Unit Operations -----------------
     def add_unit_operation(self, obj):
         """
@@ -86,6 +118,8 @@ class Container(QObject):
 
             self.scene.update()
             QApplication.processEvents()
+            self.update_components_editability()
+            self.refresh_all_connections()
             print("[DEBUG] add_unit_operation: completed add")
             return box
 
@@ -197,7 +231,8 @@ class Container(QObject):
                     print(f"[DEBUG] delete: error deleting item {getattr(item, 'name', None)}: {e}")
 
             if items_to_delete:
-                self.update_components_editability()
+                self.invalidate_simulation_state()
+                self.refresh_all_connections()
                 self.graphics.push_snapshot()
 
         except Exception as e:
@@ -348,9 +383,6 @@ class Container(QObject):
                 if dw is None:
                     continue
 
-                if hasattr(dw, "refresh_connections"):
-                    dw.refresh_connections()
-
                 input_sockets = getattr(item, "input", [])
                 output_sockets = getattr(item, "output", [])
 
@@ -388,7 +420,32 @@ class Container(QObject):
         except Exception as e:
             print(f"[DEBUG] update_components_editability failed: {e}")
 
+    def refresh_all_connections(self):
+        """Refresh connection dropdowns for all active canvas components."""
+        try:
+            scene = getattr(self, "scene", None)
 
+            if scene is None:
+                return
+
+            for item in scene.items():
+                if not isinstance(item, NodeItem):
+                    continue
+
+                dw = getattr(item, "dock_widget", None)
+
+                if dw is None:
+                    continue
+
+                if hasattr(dw, "refresh_connections"):
+                    try:
+                        dw.refresh_connections()
+                    except RuntimeError:
+                        # Ignore deleted Qt widgets.
+                        continue
+
+        except Exception as e:
+            print(f"[DEBUG] refresh_all_connections failed: {e}")
 
     def fetch_object(self, name):
         for i in self.unit_operations:
