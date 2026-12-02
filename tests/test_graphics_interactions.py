@@ -77,6 +77,11 @@ class _CanvasTest(unittest.TestCase):
         with patch.object(QMenu, "exec_", pick):
             node.contextMenuEvent(event())
 
+    def mark_simulation_successful(self, *nodes):
+        """Mark nodes as having valid results from a successful simulation."""
+        self.container.simulation_successful = True
+        for node in nodes:
+            node.simulation_valid = True
 
 class GraphicsInteractionTest(_CanvasTest):
 
@@ -112,7 +117,15 @@ class GraphicsInteractionTest(_CanvasTest):
         e.ignore.assert_called_once()
 
     def test_deleting_hovered_line_restores_cursor(self):
-        line = self.connect(self.add(Heater()), 0, self.add(Heater()), 0)
+        h1, h2, h3 = self.add(Heater()), self.add(Heater()), self.add(Heater())
+        line = self.connect(h1, 0, h2, 0)
+        self.connect(h2, 0, h3, 0)
+
+        self.mark_simulation_successful(h1, h2, h3)
+
+        self.assertTrue(self.container.simulation_successful)
+        self.assertTrue(h3.simulation_valid)
+
         line._hovered = True
         QApplication.setOverrideCursor(QCursor(Qt.PointingHandCursor))
 
@@ -120,6 +133,42 @@ class GraphicsInteractionTest(_CanvasTest):
 
         self.assertIsNone(QApplication.overrideCursor())
         self.assertIsNone(line.scene())
+
+        # Deleting a connection must invalidate the entire flowsheet.
+        self.assertFalse(self.container.simulation_successful)
+        self.assertFalse(h1.simulation_valid)
+        self.assertFalse(h2.simulation_valid)
+        self.assertFalse(h3.simulation_valid)
+
+    def test_reconnecting_partial_line_invalidates_entire_simulation(self):
+        h1, h2, h3 = self.add(Heater()), self.add(Heater()), self.add(Heater())
+
+        source = h1.output[0]
+        target = h3.input[0]
+
+        # Create a partially connected line with a free destination.
+        line = NodeLine(source.get_center(), QPointF(300, 300), 'op')
+        line.source = source
+        source.out_lines.append(line)
+        self.scene.addItem(line)
+
+        self.mark_simulation_successful(h1, h2, h3)
+
+        self.assertTrue(self.container.simulation_successful)
+
+        # Simulate dropping the free endpoint onto the target socket.
+        with patch.object(self.scene, "items", return_value=[target]):
+            result = line._try_reconnect(target.get_center())
+
+        self.assertTrue(result)
+        self.assertIs(line.target, target)
+        self.assertIn(line, target.in_lines)
+
+        # Reconnection must invalidate every component, including unrelated nodes.
+        self.assertFalse(self.container.simulation_successful)
+        self.assertFalse(h1.simulation_valid)
+        self.assertFalse(h2.simulation_valid)
+        self.assertFalse(h3.simulation_valid)
 
     # ---------------- port count changes with unit-operation neighbours ----------------
 
@@ -172,6 +221,8 @@ class GraphicsInteractionTest(_CanvasTest):
         ms, heater = self.add(MaterialStream(compound_selected)), self.add(Heater())
         line = self.connect(ms, 0, heater, 0)
 
+        self.mark_simulation_successful(ms, heater)
+
         self.run_context_menu(ms, "Reroute Destination")
 
         self.assertIsNone(line.target)
@@ -180,9 +231,16 @@ class GraphicsInteractionTest(_CanvasTest):
         self.assertEqual(heater.obj.input_stms, {})
         self.snapshot.assert_called()
 
+        # Rerouting must invalidate the previous simulation.
+        self.assertFalse(self.container.simulation_successful)
+        self.assertFalse(ms.simulation_valid)
+        self.assertFalse(heater.simulation_valid)
+
     def test_context_menu_reroute_source_frees_line_start(self):
         heater, ms = self.add(Heater()), self.add(MaterialStream(compound_selected))
         line = self.connect(heater, 0, ms, 0)
+
+        self.mark_simulation_successful(heater, ms)
 
         self.run_context_menu(ms, "Reroute Source")
 
@@ -190,6 +248,11 @@ class GraphicsInteractionTest(_CanvasTest):
         self.assertIs(line.target, ms.input[0])
         self.assertEqual(heater.output[0].out_lines, [])
         self.assertEqual(heater.obj.output_stms, {})
+
+        # Rerouting must invalidate the previous simulation.
+        self.assertFalse(self.container.simulation_successful)
+        self.assertFalse(heater.simulation_valid)
+        self.assertFalse(ms.simulation_valid)
 
     def test_reroute_without_connection_does_nothing(self):
         ms = self.add(MaterialStream(compound_selected))

@@ -143,39 +143,332 @@ class BaseDockWidget(QDockWidget):
         self.refresh_connections()
 
     def refresh_connections(self):
-        """Rebuild the Connections tab rows from the node's current sockets and lines."""
-        layout = getattr(self, 'connections_layout', None)
-        node = getattr(self, 'node_item', None)
+        layout = getattr(self, "connections_layout", None)
+        node = getattr(self, "node_item", None)
+
         if layout is None or node is None:
             return
+
         while layout.rowCount():
             layout.removeRow(0)
 
-        for label, sockets, lines_attr, end in (("Upstream", node.input, 'in_lines', 'source'),
-                                                ("Downstream", node.output, 'out_lines', 'target')):
+        scene = node.scene()
+        if scene is None:
+            return
+
+        is_material_stream = node.type == "MaterialStream"
+
+        canvas_nodes = [
+            item for item in scene.items()
+            if hasattr(item, "input")
+            and hasattr(item, "output")
+            and hasattr(item, "obj")
+        ]
+
+        material_streams = [
+            item for item in canvas_nodes
+            if item.type == "MaterialStream"
+        ]
+
+        other_components = [
+            item for item in canvas_nodes
+            if item.type != "MaterialStream" and item is not node
+        ]
+
+        for label, sockets, lines_attr, peer_attr, direction in (
+            ("Upstream", node.input, "in_lines", "source", "Upstream"),
+            ("Downstream", node.output, "out_lines", "target", "Downstream"),
+        ):
             for i, socket in enumerate(sockets, start=1):
                 lines = getattr(socket, lines_attr, [])
                 line = lines[0] if lines else None
-                peer = getattr(line, end, None)
-                connected = peer is not None and getattr(peer, 'parent', None) is not None
+                peer = getattr(line, peer_attr, None) if line else None
 
-                field = QLineEdit(peer.parent.name if connected else "Not Connected")
-                field.setReadOnly(True)
+                connected = (
+                    peer is not None
+                    and getattr(peer, "parent", None) is not None
+                )
+
+                current_peer = peer.parent if connected else None
+
+                combo = QComboBox()
+
+                if connected:
+                    combo.addItem(current_peer.name, current_peer)
+                else:
+                    combo.addItem("Not Connected", None)
+
+                if is_material_stream:
+                    candidates = []
+
+                    for component in other_components:
+                        if direction == "Upstream":
+                            # Component output -> MaterialStream input
+                            has_free_socket = any(
+                                not s.out_lines for s in component.output
+                            )
+                        else:
+                            # MaterialStream output -> Component input
+                            has_free_socket = any(
+                                not s.in_lines for s in component.input
+                            )
+
+                        if has_free_socket:
+                            candidates.append(component)
+
+                    candidates.sort(key=lambda item: item.name.lower())
+
+                else:
+                    ms_side = "output" if direction == "Upstream" else "input"
+
+                    candidates = [
+                        ms for ms in material_streams
+                        if ms is current_peer
+                        or not self.is_material_stream_side_in_use(ms, ms_side)
+                    ]
+
+                    candidates.sort(key=lambda item: item.name.lower())
+
+                for candidate in candidates:
+                    if candidate is not current_peer:
+                        combo.addItem(candidate.name, candidate)
+
+                combo.setEnabled(not bool(lines))
+
+                combo.activated.connect(
+                    lambda index, d=direction, s=socket, c=combo:
+                        self.connect_material_stream(
+                            d, s, c.itemData(index)
+                        )
+                        if c.itemData(index) is not None else None
+                )
+
                 btn = QPushButton("Disconnect")
                 btn.setEnabled(connected)
-                # Deferred: disconnecting rebuilds these rows, which deletes the clicked button
-                btn.clicked.connect(lambda _, l=line: QTimer.singleShot(0, lambda: self.disconnect_line(l)))
+
+                btn.clicked.connect(
+                    lambda _, l=line:
+                        QTimer.singleShot(
+                            0,
+                            lambda: self.disconnect_line(l)
+                        ) if l is not None else None
+                )
 
                 row = QHBoxLayout()
-                row.addWidget(field)
+                row.addWidget(combo)
                 row.addWidget(btn)
+
                 layout.addRow(f"{label} {i}:", row)
 
     def disconnect_line(self, line):
-        """Remove one connection line, using the same path as deleting it on the canvas."""
-        container = getattr(self, 'container', None)
-        if line is not None and container is not None and line.scene() is not None:
-            container.delete([line])
+        """Disconnect a connection through the container's deletion workflow."""
+        if self.container is not None and line is not None:
+            self.container.delete([line])
+
+    def is_material_stream_side_in_use(self, ms_node, side, except_line=None):
+        """Check only the requested MaterialStream side."""
+        if side == "input":
+            sockets = getattr(ms_node, "input", [])
+            lines_attr = "in_lines"
+        else:
+            sockets = getattr(ms_node, "output", [])
+            lines_attr = "out_lines"
+
+        return any(
+            line is not except_line
+            for socket in sockets
+            for line in getattr(socket, lines_attr, [])
+        )
+
+
+    def connect_material_stream(self, direction, component_socket, selected_node):
+        """
+        Connect MaterialStreams and unit operations using NodeLine
+        and the normal model connection mechanism.
+        """
+        from python.utils.Graphics import NodeLine
+
+        if selected_node is None:
+            return
+
+        current_node = self.node_item
+
+        if current_node is None:
+            return
+
+        is_material_stream = current_node.type == "MaterialStream"
+
+        if is_material_stream:
+            if selected_node.type == "MaterialStream":
+                return
+        else:
+            if selected_node.type != "MaterialStream":
+                return
+
+        scene = current_node.scene()
+
+        if scene is None or selected_node.scene() is not scene:
+            QMessageBox.warning(
+                self,
+                "Connection Error",
+                "Selected component is not present on the current canvas."
+            )
+            return
+
+        if is_material_stream:
+            # Check only the side being connected.
+            ms_side = "input" if direction == "Upstream" else "output"
+
+            if self.is_material_stream_side_in_use(current_node, ms_side):
+                QMessageBox.warning(
+                    self,
+                    "MaterialStream Unavailable",
+                    f"{current_node.name} {ms_side} is already connected."
+                )
+                return
+
+            if direction == "Upstream":
+                # Selected component output -> Current MS input
+                if component_socket.type != "in" or component_socket.in_lines:
+                    return
+
+                source = next(
+                    (s for s in selected_node.output if not s.out_lines),
+                    None
+                )
+                target = component_socket
+
+            else:
+                # Current MS output -> Selected component input
+                if component_socket.type != "op" or component_socket.out_lines:
+                    return
+
+                source = component_socket
+                target = next(
+                    (s for s in selected_node.input if not s.in_lines),
+                    None
+                )
+
+        else:
+            # Check only the selected MaterialStream side.
+            ms_side = "output" if direction == "Upstream" else "input"
+
+            if self.is_material_stream_side_in_use(selected_node, ms_side):
+                QMessageBox.warning(
+                    self,
+                    "MaterialStream Unavailable",
+                    f"{selected_node.name} {ms_side} is already connected."
+                )
+                return
+
+            if direction == "Upstream":
+                # Selected MS output -> Current component input
+                if component_socket.type != "in" or component_socket.in_lines:
+                    return
+
+                source = next(
+                    (s for s in selected_node.output if not s.out_lines),
+                    None
+                )
+                target = component_socket
+
+            else:
+                # Current component output -> Selected MS input
+                if component_socket.type != "op" or component_socket.out_lines:
+                    return
+
+                source = component_socket
+                target = next(
+                    (s for s in selected_node.input if not s.in_lines),
+                    None
+                )
+
+        if source is None or target is None:
+            QMessageBox.warning(
+                self,
+                "Connection Error",
+                "No available socket found for this connection."
+            )
+            return
+
+        try:
+            line = NodeLine(
+                source.get_center(),
+                target.get_center(),
+                "op"
+            )
+
+            # Follow the same sequence as normal canvas connections.
+            source.out_lines.append(line)
+            scene.addItem(line)
+
+            line.source = source
+            line.target = target
+
+            target.in_lines.append(line)
+
+            # Rebuild the path after both endpoints are assigned.
+            line.pointB = target.get_center()
+
+            stream_types = ["MaterialStream", "EngStm"]
+
+            if source.parent.obj.type not in stream_types:
+                source.parent.obj.add_connection(
+                    0, source.id, target.parent.obj
+                )
+
+            if target.parent.obj.type not in stream_types:
+                target.parent.obj.add_connection(
+                    1, target.id, source.parent.obj
+                )
+
+            for endpoint in (source, target):
+                endpoint_node = endpoint.parent
+
+                if endpoint_node.obj.type not in stream_types:
+                    endpoint_node.simulation_valid = False
+
+            container = getattr(current_node, "container", None)
+
+            if container is not None:
+                if hasattr(container, "invalidate_simulation_state"):
+                    container.invalidate_simulation_state()
+
+                if hasattr(container, "graphics"):
+                    container.graphics.push_snapshot()
+
+            target_node = target.parent
+            source_node = source.parent
+
+            if (
+                target_node.obj.type == "Splitter"
+                and hasattr(target_node.dock_widget, "auto_distribute_from_input")
+            ):
+                target_node.dock_widget.auto_distribute_from_input()
+
+            if (
+                source_node.obj.type == "Splitter"
+                and hasattr(source_node.dock_widget, "update_connected_component_names")
+            ):
+                QTimer.singleShot(
+                    0,
+                    source_node.dock_widget.update_connected_component_names
+                )
+
+            # Refresh both property windows after connection.
+            for endpoint_node in (source_node, target_node):
+                dock = getattr(endpoint_node, "dock_widget", None)
+                if dock and hasattr(dock, "refresh_connections"):
+                    QTimer.singleShot(0, dock.refresh_connections)
+
+        except Exception as e:
+            print("[DEBUG] Dropdown connection failed:", e)
+
+            QMessageBox.warning(
+                self,
+                "Connection Error",
+                f"Could not create connection.\n{str(e)}"
+            )
 
     def setup_name_editor(self):
         """

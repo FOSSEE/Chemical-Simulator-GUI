@@ -863,11 +863,11 @@ class NodeLine(QtWidgets.QGraphicsPathItem):
         if getattr(target_node.obj, "type", "") not in stm:
             target_node.simulation_valid = False
 
-        # Update component editability.
+        # Invalidate the previous simulation after reconnection.
         container = getattr(self.source.parent, 'container', None)
 
-        if container and hasattr(container, 'update_components_editability'):
-            container.update_components_editability()
+        if container and hasattr(container, 'invalidate_simulation_state'):
+            container.invalidate_simulation_state()
 
         # Save state for Undo/Redo.
         if container and hasattr(container, 'graphics'):
@@ -2069,14 +2069,17 @@ class NodeItem(QtWidgets.QGraphicsItem):
 
         self.update()
 
-        if hasattr(self, "container") and self.container is not None and hasattr(self.container, "update_components_editability"):
-            self.container.update_components_editability()
+        if hasattr(self, "container") and self.container is not None:
+            if hasattr(self.container, "update_components_editability"):
+                self.container.update_components_editability()
+
+            if hasattr(self.container, "refresh_all_connections"):
+                self.container.refresh_all_connections()
 
         print(
             f"[DEBUG] update_input_ports complete: "
             f"{old_count} -> {new_count}"
         )
-
 
     def update_output_ports(self, new_count):
 
@@ -2543,8 +2546,9 @@ class NodeItem(QtWidgets.QGraphicsItem):
             line.source = None
             line.pointA = free_point
 
-        if self.container and hasattr(self.container, "update_components_editability"):
-            self.container.update_components_editability()
+        if self.container and hasattr(self.container, "invalidate_simulation_state"):
+            self.container.invalidate_simulation_state()
+            self.container.refresh_all_connections()
 
        # Save the rerouted state for Undo/Redo.
         if self.container and hasattr(self.container, "graphics"):
