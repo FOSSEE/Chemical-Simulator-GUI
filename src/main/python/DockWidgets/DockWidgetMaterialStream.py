@@ -303,9 +303,6 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
             print(f"[UI] Submit failed for {self.name}: {e}")
             print(e)
 
-    def update_input_values(self):
-        self.init()
-
     @staticmethod
     def show_result(ms_lst):
         for i in ms_lst:

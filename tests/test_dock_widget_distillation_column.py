@@ -230,3 +230,23 @@ def test_results_category_success(dist_col_fixture):
     assert obj.variables['Stages.T']['value'][-1] == 380.0
     assert widget.stage_res_table.T_table.rowCount() == Nt
     assert widget.stage_res_table.x_pc_table.rowCount() == Nt
+
+
+def test_param_submission_ignores_scrollbar_error(dist_col_fixture):
+    widget, obj, container = dist_col_fixture
+    container.graphics.graphicsView.horizontalScrollBar.side_effect = RuntimeError("view gone")
+
+    widget.input_dict[0].setText("12")
+    widget.input_dict[1].setText("6")
+    widget.input_dict[3].setText("101325")
+    widget.input_dict[6].setText("2")
+    widget.input_dict[7].setText("101325")
+    widget.input_dict[10].setText("50")
+
+    widget.show()
+    widget.param()
+
+    # The scroll-bar failure is swallowed: values are still submitted and the window closes
+    obj.param_setter.assert_called_once()
+    assert obj.param_setter.call_args[0][0][0] == 12
+    assert not widget.isVisible()
