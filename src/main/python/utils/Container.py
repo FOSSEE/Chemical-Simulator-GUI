@@ -441,10 +441,7 @@ class Container(QObject):
             compounds = getattr(self, "compounds", None)
 
             if not compounds:
-                try:
-                    compounds = globals().get("compound_selected", None)
-                except Exception:
-                    compounds = None
+                compounds = globals().get("compound_selected", None)
 
             if not compounds:
                 print("[DEBUG] No compounds found.")

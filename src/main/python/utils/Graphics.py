@@ -132,9 +132,7 @@ class Graphics(object):
                 """Compute socket center in scene coords without relying on mapToScene."""
                 r = socket.boundingRect()
                 local_center = QtCore.QPointF(r.x() + r.width() / 2, r.y() + r.height() / 2)
-                if socket.parentItem() is not None:
-                    return socket.parentItem().scenePos() + socket.pos() + local_center
-                return local_center
+                return socket.parentItem().scenePos() + socket.pos() + local_center
 
             connected_pairs = set()  # avoid duplicate lines (src_name, src_id, tgt_name, tgt_id)
 
@@ -1994,9 +1992,6 @@ class NodeItem(QtWidgets.QGraphicsItem):
             start=1
         ):
 
-            if new_idx > len(self.input):
-                break
-
             target_socket = self.input[new_idx - 1]
             source_socket = connection["source_socket"]
 
@@ -2503,12 +2498,8 @@ class NodeItem(QtWidgets.QGraphicsItem):
                 old_target.in_lines.remove(line)
 
             # Remove the old logical connection.
-            stm = ["MaterialStream", "EngStm"]
-
-            if old_source.parent.obj.type not in stm:
-                old_source.parent.obj.remove_connection(0, old_source.id)
-
-            if old_target.parent.obj.type not in stm:
+            # The source side is this stream itself, which keeps no connection map.
+            if old_target.parent.obj.type not in ["MaterialStream", "EngStm"]:
                 old_target.parent.obj.remove_connection(1, old_target.id)
 
             line.target = None
@@ -2532,13 +2523,9 @@ class NodeItem(QtWidgets.QGraphicsItem):
                 old_source.out_lines.remove(line)
 
             # Remove the old logical connection.
-            stm = ["MaterialStream", "EngStm"]
-
-            if old_source.parent.obj.type not in stm:
+            # The target side is this stream itself, which keeps no connection map.
+            if old_source.parent.obj.type not in ["MaterialStream", "EngStm"]:
                 old_source.parent.obj.remove_connection(0, old_source.id)
-
-            if old_target.parent.obj.type not in stm:
-                old_target.parent.obj.remove_connection(1, old_target.id)
 
             line.source = None
             line.pointA = free_point

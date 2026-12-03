@@ -335,6 +335,100 @@ class CanvasPersistenceTest(_CanvasTest):
                 G.Graphics.push_snapshot(graphics)  # must not raise
         push.assert_not_called()
 
+    def test_snapshot_marks_middle_stream_of_a_chain_as_fed(self):
+        h1, ms, h2 = self.add(Heater()), self.add(MaterialStream(compound_selected)), self.add(Heater())
+        names = [h1.obj.name, ms.obj.name, h2.obj.name]
+        snap = self.container.graphics.save_canvas()
+        # Feed into the stream first, then out of it, so the stream already has an inlet when its outlet is restored
+        snap["connections"] = [
+            {"source_name": names[0], "source_id": 1, "target_name": names[1], "target_id": 1},
+            {"source_name": names[1], "source_id": 1, "target_name": names[2], "target_id": 1},
+        ]
+
+        with patch.object(MaterialStream, "disableInputDataTab") as disable:
+            self.container.graphics.load_canvas_from_snapshot(snap, self.container)
+
+        r_ms = self.node(names[1])
+        self.assertEqual(len(self.lines()), 2)
+        self.assertIs(r_ms.output[0].out_lines[0].target, self.node(names[2]).input[0])
+        disable.assert_any_call(r_ms.dock_widget)
+
+
+class SocketDragConnectTest(_CanvasTest):
+    """Dragging from one port onto another must connect even when follow-up work fails."""
+
+    def drag(self, start, end):
+        """Press on one socket, release over another, the way a user draws a line."""
+        start.mousePressEvent(MagicMock(**{"pos.return_value": start.boundingRect().center()}))
+        release = MagicMock(**{"scenePos.return_value": end.get_center()})
+        with patch.object(self.scene, "items", return_value=[end]):
+            start.mouseReleaseEvent(release)
+
+    def assert_connected(self, src_socket, tgt_socket):
+        self.assertEqual(len(tgt_socket.in_lines), 1)
+        line = tgt_socket.in_lines[0]
+        self.assertIs(line.source, src_socket)
+        self.assertIs(line.target, tgt_socket)
+        self.assertIs(src_socket.parent.obj.output_stms[src_socket.id], tgt_socket.parent.obj)
+
+    def test_connects_when_undo_snapshot_fails(self):
+        h1, h2, h3 = self.add(Heater()), self.add(Heater()), self.add(Heater())
+        self.snapshot.side_effect = RuntimeError("disk full")
+
+        self.drag(h1.output[0], h2.input[0])   # drag from an outlet
+        self.drag(h3.input[0], h2.output[0])   # drag from an inlet
+
+        self.assert_connected(h1.output[0], h2.input[0])
+        self.assert_connected(h2.output[0], h3.input[0])
+
+    def test_connects_into_splitter_when_auto_distribute_fails(self):
+        h1, splitter = self.add(Heater()), self.add(Splitter())
+        splitter.dock_widget.auto_distribute_from_input = MagicMock(side_effect=RuntimeError("no flow yet"))
+
+        self.drag(h1.output[0], splitter.input[0])
+        self.assert_connected(h1.output[0], splitter.input[0])
+
+        self.container.delete(list(splitter.input[0].in_lines))
+        self.drag(splitter.input[0], h1.output[0])
+        self.assert_connected(h1.output[0], splitter.input[0])
+        self.assertEqual(splitter.dock_widget.auto_distribute_from_input.call_count, 2)
+
+    def test_connects_out_of_splitter_when_name_refresh_fails(self):
+        splitter, h1, h2 = self.add(Splitter()), self.add(Heater()), self.add(Heater())
+
+        with patch.object(G.QTimer, "singleShot", side_effect=RuntimeError("no event loop")):
+            self.drag(splitter.output[0], h1.input[0])
+            self.drag(h2.input[0], splitter.output[1])
+
+        self.assert_connected(splitter.output[0], h1.input[0])
+        self.assert_connected(splitter.output[1], h2.input[0])
+
+
+class NodeEditFailureTest(_CanvasTest):
+
+    def test_failed_position_save_still_clears_press_state(self):
+        heater = self.add(Heater())
+        heater._press_scene_pos = QPointF(-999, -999)
+        heater.obj.set_pos = MagicMock(side_effect=RuntimeError("model gone"))
+
+        with patch.object(G.QtWidgets.QGraphicsItem, "mouseReleaseEvent"):
+            heater.mouseReleaseEvent(MagicMock())
+
+        self.assertIsNone(heater._press_scene_pos)
+
+    def test_splitter_output_change_survives_connection_cleanup_errors(self):
+        splitter, h1, h2 = self.add(Splitter()), self.add(Heater()), self.add(Heater())
+        self.connect(splitter, 0, h1, 0)
+        self.connect(splitter, 1, h2, 0)
+        h1.obj.remove_connection = MagicMock(side_effect=RuntimeError("target busy"))
+        splitter.obj.remove_connection = MagicMock(side_effect=RuntimeError("source busy"))
+
+        splitter.update_output_ports(3)
+
+        self.assertEqual(len(splitter.output), 3)
+        self.assertIs(splitter.output[0].out_lines[0].target, h1.input[0])
+        self.assertIs(splitter.output[1].out_lines[0].target, h2.input[0])
+
 
 if __name__ == "__main__":
     unittest.main()
