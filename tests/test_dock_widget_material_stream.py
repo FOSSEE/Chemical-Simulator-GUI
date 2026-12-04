@@ -363,3 +363,85 @@ def test_stream_autosize_and_show_event(stream_fixture):
     widget._has_autosized = False
     widget._autosize()
     assert widget._has_autosized is True
+
+
+# ----------------- Error-path Tests ----------------- #
+
+def _fill_valid_inputs(widget):
+    widget.comboBox.setCurrentText("PT")
+    widget.x_pclist[0].setText("0.4")
+    widget.x_pclist[1].setText("0.6")
+    for k, v in widget.input_dict.items():
+        if k != "x_pc" and hasattr(v, "setText"):
+            v.setText("300")
+
+
+def _minimal_results(name):
+    headers = [f"{name}.x_pc[1,1]", f"{name}.x_pc[1,2]", f"{name}.T", f"{name}.P"]
+    values = [0.4, 0.6, 300.0, 101325.0]
+    return [headers, values]
+
+
+def test_stream_param_skips_canvas_items_that_raise(stream_fixture):
+    widget, obj, container, mock_node = stream_fixture
+    broken_item = object()  # has no .name, so the tooltip check raises
+    container.graphics.graphicsView.items.return_value = [broken_item, mock_node]
+    _fill_valid_inputs(widget)
+
+    widget.param()
+
+    obj.param_setter.assert_called_once()
+    mock_node.update_tooltip.assert_called_once()
+
+
+def test_stream_param_ignores_scrollbar_error(stream_fixture):
+    widget, obj, container, mock_node = stream_fixture
+    container.graphics.graphicsView.horizontalScrollBar.side_effect = RuntimeError("view gone")
+    _fill_valid_inputs(widget)
+
+    widget.show()
+    widget.param()
+
+    obj.param_setter.assert_called_once()
+    mock_node.update_tooltip.assert_called_once()
+    assert not widget.isVisible()
+
+
+def test_stream_normalize_treats_non_numeric_as_zero(stream_fixture):
+    widget, _, _, _ = stream_fixture
+    widget.x_pclist[0].setText("abc")
+    widget.x_pclist[1].setText("2.0")
+    widget.normalize()
+    assert float(widget.x_pclist[0].text()) == pytest.approx(0.0)
+    assert float(widget.x_pclist[1].text()) == pytest.approx(1.0)
+
+
+def test_stream_results_category_skips_node_whose_tooltip_fails(stream_fixture):
+    widget, obj, container, mock_node = stream_fixture
+    failing_node = MagicMock()
+    failing_node.obj = obj
+    failing_node.update_tooltip.side_effect = RuntimeError("tooltip failed")
+    container.graphics.graphicsView.items.return_value = [failing_node, mock_node]
+    container.result = _minimal_results(obj.name)
+    parent_widget = MockParentWidget(container)  # keep a reference so Qt does not delete it
+    widget.setParent(parent_widget)
+
+    widget.results_category(obj.name)
+
+    failing_node.update_tooltip.assert_called_once()
+    mock_node.update_tooltip.assert_called_once()
+    assert widget.amountsMixtureTable.rowCount() == 2
+
+
+def test_stream_results_category_without_parent_still_fills_results(stream_fixture, capsys):
+    widget, obj, container, mock_node = stream_fixture
+    container.result = _minimal_results(obj.name)
+    assert widget.parent() is None
+
+    widget.results_category(obj.name)
+
+    # No parent means no canvas to refresh: the error is printed, results are still shown
+    assert "'NoneType' object has no attribute 'container'" in capsys.readouterr().out
+    mock_node.update_tooltip.assert_not_called()
+    assert widget.amountsMixtureTable.rowCount() == 2
+    assert obj.variables['T']['value'] == '300.0'
