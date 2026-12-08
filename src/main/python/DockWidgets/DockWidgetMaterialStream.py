@@ -15,6 +15,34 @@ from python.DockWidgets.DockWidget import BaseDockWidget
 
 ui_dialog,_ = loadUiType(parentPath+'/ui/DockWidgets/DockWidgetMaterialStream.ui')
 
+class AmountsHeaderResizeFilter(QObject):
+    def __init__(self, header, parent=None):
+        super().__init__(parent)
+        self.header = header
+
+    def eventFilter(self, watched, event):
+        if (
+            event.type() == QEvent.MouseButtonPress
+            and event.button() == Qt.LeftButton
+        ):
+            x = event.pos().x()
+
+            # Check whether the user clicked a column divider.
+            for column in range(self.header.count() - 1):
+                boundary = (
+                    self.header.sectionViewportPosition(column)
+                    + self.header.sectionSize(column)
+                )
+
+                if abs(x - boundary) <= 5:
+                    # Enable manual resizing for all columns.
+                    self.header.setSectionResizeMode(
+                        QHeaderView.Interactive
+                    )
+                    break
+
+        return False
+
 class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
 
     def __init__(self, name, comptype, obj, container, parent=None):
@@ -336,9 +364,16 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
     @staticmethod
     def _enable_column_resize_for_table(table):
         header = table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.Interactive)
+
+        # Initially fit all columns to the available table width.
         header.setStretchLastSection(False)
-        table.resizeColumnsToContents()
+        header.setSectionResizeMode(QHeaderView.Stretch)
+
+        # Enable manual resizing when the user drags a column divider.
+        if not hasattr(table, '_amounts_header_resize_filter'):
+            resize_filter = AmountsHeaderResizeFilter(header, table)
+            table._amounts_header_resize_filter = resize_filter
+            header.viewport().installEventFilter(resize_filter)
 
     def clear_results(self):
         # Clear amounts tables

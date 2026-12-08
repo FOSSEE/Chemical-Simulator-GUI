@@ -9,7 +9,8 @@ from PyQt5.QtWidgets import (
     QWidget,
     QHeaderView
 )
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QEvent, QPoint
+from PyQt5.QtGui import QMouseEvent
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 for p in [os.path.join(PROJECT_ROOT, 'src', 'main'), os.path.join(PROJECT_ROOT, 'src', 'main', 'python')]:
@@ -100,7 +101,7 @@ def test_populate_amounts_table_mole_flow_three_columns_with_unit():
     assert table.horizontalHeaderItem(2).text() == "Unit"
     assert table.item(0, 2).text() == "mol/s"
 
-def test_amounts_table_columns_are_interactive():
+def test_amounts_table_columns_stretch_to_fit():
     table = QTableWidget()
 
     DockWidgetMaterialStream._populate_amounts_table(
@@ -111,12 +112,12 @@ def test_amounts_table_columns_are_interactive():
 
     header = table.horizontalHeader()
 
-    assert header.sectionResizeMode(0) == QHeaderView.Interactive
-    assert header.sectionResizeMode(1) == QHeaderView.Interactive
+    assert header.sectionResizeMode(0) == QHeaderView.Stretch
+    assert header.sectionResizeMode(1) == QHeaderView.Stretch
     assert header.stretchLastSection() is False
 
 
-def test_amounts_table_with_unit_columns_are_interactive():
+def test_amounts_table_with_unit_columns_stretch_to_fit():
     table = QTableWidget()
 
     DockWidgetMaterialStream._populate_amounts_table(
@@ -130,9 +131,43 @@ def test_amounts_table_with_unit_columns_are_interactive():
     assert table.columnCount() == 3
 
     for column in range(table.columnCount()):
-        assert header.sectionResizeMode(column) == QHeaderView.Interactive
+        assert header.sectionResizeMode(column) == QHeaderView.Stretch
 
     assert header.stretchLastSection() is False
+
+def test_amounts_table_enables_manual_resize_on_divider_click():
+    table = QTableWidget()
+    table.resize(400, 200)
+
+    DockWidgetMaterialStream._populate_amounts_table(
+        table,
+        [("Water(chemsep)", 0.5), ("Ethanol(chemsep)", 0.5)],
+        "Mole Fraction"
+    )
+
+    header = table.horizontalHeader()
+
+    assert header.sectionResizeMode(0) == QHeaderView.Stretch
+    assert header.sectionResizeMode(1) == QHeaderView.Stretch
+
+    resize_filter = table._amounts_header_resize_filter
+
+    divider_x = (
+        header.sectionViewportPosition(0) + header.sectionSize(0)
+    )
+
+    event = QMouseEvent(
+        QEvent.MouseButtonPress,
+        QPoint(divider_x, header.height() // 2),
+        Qt.LeftButton,
+        Qt.LeftButton,
+        Qt.NoModifier
+    )
+
+    resize_filter.eventFilter(header.viewport(), event)
+
+    assert header.sectionResizeMode(0) == QHeaderView.Interactive
+    assert header.sectionResizeMode(1) == QHeaderView.Interactive
 
 def test_phase_tables_have_interactive_columns_and_synchronized_widths(stream_fixture):
     widget, _, _, _ = stream_fixture
