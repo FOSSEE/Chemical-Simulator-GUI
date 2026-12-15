@@ -21,11 +21,11 @@ class ConvReactor():
     def OM_Flowsheet_Init(self, addedcomp):
         self.OM_data_init = ''
         comp_count = len(addedcomp)
-        self.OM_data_init = self.OM_data_init + 'Simulator.Streams.Energy_Stream '+self.EngStms.name+';\n'
+        self.OM_data_init = self.OM_data_init + 'Simulator.Streams.EnergyStream '+self.EngStms.name+';\n'
         self.OM_data_init = self.OM_data_init + ( "Simulator.Unit_Operations.ConversionReactor " + self.name + "(Nr = " + self.Nr + ',b = ' + self.b + ',X = ' + self.X + ',Z = ' + self.Z + ',a = ' + self.a + ',operation = ' + self.operation + ',Tdef = ' + self.Tdef + ');\n')
         return self.OM_data_init
 
-    def connect(self,InputStms = None,OutputStms = None):
+    def connect(self,InputStms = None,OutputStms = None):   
         self.InputStms = InputStms
         self.OutputStms = OutputStms
 

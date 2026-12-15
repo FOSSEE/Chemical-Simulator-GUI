@@ -79,8 +79,8 @@ class DistCol():
         self.feedStages=str(self.feedStages).strip('[').strip(']')
         self.feedStages = self.feedStages.replace("'", "")
         self.OM_data_init = self.OM_data_init + comp + ("},")+("noOfStages="+self.numStage+","+"noOfFeeds="+self.numFeeds+",feedStages="+"{"+self.feedStages+"}"+",condensor.condType="+"\""+self.condType+"\""+");\n")
-        self.OM_data_init = self.OM_data_init + 'Simulator.Streams.Energy_Stream '+self.EngStm1.name+';\n'
-        self.OM_data_init = self.OM_data_init + 'Simulator.Streams.Energy_Stream '+self.EngStm2.name+';\n'
+        self.OM_data_init = self.OM_data_init + 'Simulator.Streams.EnergyStream '+self.EngStm1.name+';\n'
+        self.OM_data_init = self.OM_data_init + 'Simulator.Streams.EnergyStream '+self.EngStm2.name+';\n'
         return self.OM_data_init
 
     def OM_Flowsheet_Eqn(self, addedcomp):

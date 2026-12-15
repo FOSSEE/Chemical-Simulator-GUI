@@ -210,9 +210,13 @@ class TestFlowsheetEquation(_CompoundsMixin, unittest.TestCase):
         n = column.name
         self.assertEqual(
             column.OM_Flowsheet_Equation(),
-            f'connect({n}.In[1], F.Out);\n'
-            f'connect(D.In, {n}.Out);\nconnect(B.In, {n}.Out2);\n'
-            f'{n}.x_pc[2, {n}.HKey] = 0.01;\n{n}.x_pc[3, {n}.LKey] = 0.01;\n',
+            f'connect(F.Out, {n}.In);\n'
+            f'connect({n}.Out1, D.In);\n'
+            f'connect({n}.Out2, B.In);\n'
+            f'connect({n}.En1, {column.EngStm1.name}.In);\n'
+            f'connect({column.EngStm2.name}.Out, {n}.En2);\n'
+            f'{n}.x_pc[2, {n}.HKey] = 0.01;\n'
+            f'{n}.x_pc[3, {n}.LKey] = 0.01;\n',
         )
 
     def test_flash_output_ports(self):
