@@ -36,6 +36,7 @@ class DockWidgetShortcutColumn(BaseDockWidget,ui_dialog):
             if hasattr(self, 'groupBox'):
                 self.groupBox.setParent(None)
                 tab_layout.addWidget(self.groupBox)
+
             if hasattr(self, 'btn'):
                 self.btn.setParent(None)
                 tab_layout.addWidget(self.btn)
@@ -118,6 +119,12 @@ class DockWidgetShortcutColumn(BaseDockWidget,ui_dialog):
                         self.input_dict[4].currentText(), float(self.input_dict[5].text()), float(self.input_dict[6].text()), float(self.input_dict[7].text()),
                         self.input_dict[8].currentText()]            
             self.obj.param_setter(self.dict)
+            print("[DEBUG SHORTCUT]", {
+                "selected": self.dict[:2],
+                "compounds": self.obj.compounds,
+                "HKey": self.obj.variables['HKey']['value'],
+                "LKey": self.obj.variables['LKey']['value']
+            })
             print(f"[UI] Submit successful for {self.name}")
             if(self.isVisible()):
                 #added try block to safely handle the errors

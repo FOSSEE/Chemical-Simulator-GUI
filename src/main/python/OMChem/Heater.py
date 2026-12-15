@@ -51,7 +51,7 @@ class Heater():
     def OM_Flowsheet_Init(self, addedcomp):
         self.OM_data_init = ''
         comp_count = len(addedcomp)
-        self.OM_data_init = self.OM_data_init + 'Simulator.Streams.Energy_Stream '+self.EngStms.name+';\n'
+        self.OM_data_init = self.OM_data_init + 'Simulator.Streams.EnergyStream '+self.EngStms.name+';\n'
         self.OM_data_init = self.OM_data_init + (
         "Simulator.Unit_Operations.Heater " + self.name + "(Nc = " + str(comp_count))
         self.OM_data_init = self.OM_data_init + (",comp = {")

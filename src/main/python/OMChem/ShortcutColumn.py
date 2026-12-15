@@ -53,20 +53,20 @@ class ShortcutColumn():
     def OM_Flowsheet_Init(self, addedcomp):
         self.OM_data_init = ''
         self.OM_data_init = self.OM_data_init + ("model sc"+str(self.count)+"\n")
-        self.OM_data_init = self.OM_data_init + ("extends Simulator.Unit_Operations.Shortcut_Column;\n" )
-        self.OM_data_init = self.OM_data_init + ("extends Simulator.Files.Thermodynamic_Packages."+self.thermoPackage+";\n")
+        self.OM_data_init = self.OM_data_init + ("extends Simulator.UnitOperations.ShortcutColumn;\n")
+        self.OM_data_init = self.OM_data_init + ("extends Simulator.Files.ThermodynamicPackages.RaoultsLaw;\n")
         self.OM_data_init = self.OM_data_init + ("end sc"+str(self.count)+";\n")
         comp_count = len(addedcomp)
         self.OM_data_init = self.OM_data_init + "sc"+str(self.count)+ " " + self.name + "(Nc = " + str(comp_count)
-        self.OM_data_init = self.OM_data_init + (",comp = {")
+        self.OM_data_init = self.OM_data_init + (",C = {")
         comp = str(addedcomp).strip('[').strip(']')
         comp = comp.replace("'", "")
         self.OM_data_init = self.OM_data_init + comp + ("},")
-        self.OM_data_init = self.OM_data_init + 'condType = ' + "\""+self.condType+"\""+','
+        self.OM_data_init = self.OM_data_init + 'Ctype = ' + "\"" + self.condType + "\"" + ','
         self.OM_data_init = self.OM_data_init + 'HKey = ' + str(self.HKey) +','
         self.OM_data_init = self.OM_data_init + 'LKey = ' + str(self.LKey)  + ');\n'
-        self.OM_data_init = self.OM_data_init + 'Simulator.Streams.Energy_Stream '+self.EngStm1.name+';\n'
-        self.OM_data_init = self.OM_data_init + 'Simulator.Streams.Energy_Stream '+self.EngStm2.name+';\n'
+        self.OM_data_init += self.EngStm1.OM_Flowsheet_Init()
+        self.OM_data_init += self.EngStm2.OM_Flowsheet_Init()
         return self.OM_data_init
 
     def OM_Flowsheet_Eqn(self, addedcomp):
@@ -78,8 +78,8 @@ class ShortcutColumn():
         self.OM_data_eqn = self.OM_data_eqn + ('connect(' + self.name + '.Out2,' + self.OutputStms[1].name + '.In);\n')
         
         self.OM_data_eqn = self.OM_data_eqn + ('connect(' + self.InputStms[0].name + '.Out,' + self.name + '.In);\n')
-        self.OM_data_eqn = self.OM_data_eqn + self.name +'.rebP = ' + self.rebP + ';\n'
-        self.OM_data_eqn = self.OM_data_eqn + self.name +'.condP = ' + self.condP + ';\n'
+        self.OM_data_eqn = self.OM_data_eqn + self.name + '.Preb = ' + str(self.rebP) + ';\n'
+        self.OM_data_eqn = self.OM_data_eqn + self.name + '.Pcond = ' + str(self.condP) + ';\n'
         self.OM_data_eqn = self.OM_data_eqn + self.name +'.mixMolFrac[2,'+self.name+'.LKey]='+self.LKeyMolFrac+ ';\n'
         self.OM_data_eqn = self.OM_data_eqn + self.name +'.mixMolFrac[3,'+self.name+'.HKey]='+self.HKeyMolFrac+ ';\n'
         self.OM_data_eqn = self.OM_data_eqn + self.name +'.actR=' + self.actR + ';\n'

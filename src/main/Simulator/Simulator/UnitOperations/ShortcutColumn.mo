@@ -23,7 +23,7 @@ model ShortcutColumn "Model of a shortcut column to calculate minimum reflux in 
   
   Real Ntmin(unit = "1", min = 0, start = 10) "Minimum Number of trays";
   Real RRmin(unit = "1", start = 1) "Minimum Reflux Ratio";
-  Real alpha_c[Nc](unit = "1") "Relative Volatility";
+  Real alpha_c[Nc](each unit = "1") "Relative Volatility";
   Real theta(unit = "1", start = 1) "Fraction";
   Real T(start=Tg) "Thermodynamic Adjustment", P(start=Pg) "Thermodynamic Adjustment";
   Real Tcond(unit = "K", start = max(C[:].Tb), min = 0)"Condenser temperature";
@@ -51,6 +51,18 @@ model ShortcutColumn "Model of a shortcut column to calculate minimum reflux in 
   Real Fvapstrip(unit = "mol/s", min = 0, start = Fg)"Vapor molar flow in stripping section";
   Real Qr(unit = "W") "Reboiler Duty";
   Real Qc(unit = "W") "Condenser Duty";
+
+
+//==============================================================================
+
+  // Thermodynamic variables
+  Real K_c[Nc];
+  Real gmabubl_c[Nc];
+  Real philiqbubl_c[Nc];
+  Real gmadew_c[Nc];
+  Real phivapdew_c[Nc];
+  Real gma_c[Nc];
+  Real K[Nc] if Ctype == "Partial";
 
 //==============================================================================
   //Instantiation of Connections

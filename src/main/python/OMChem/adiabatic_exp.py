@@ -41,7 +41,7 @@ class AdiabaticExpander():
 
     def OM_Flowsheet_Init(self, addedcomp):
         self.OM_data_init = ''
-        self.OM_data_init = self.OM_data_init + 'Simulator.Streams.Energy_Stream '+self.EngStms.name+';\n'
+        self.OM_data_init = self.OM_data_init + 'Simulator.Streams.EnergyStream '+self.EngStms.name+';\n'
         self.OM_data_init = self.OM_data_init + ("model adiaComp"+str(self.count)+"\n")
         self.OM_data_init = self.OM_data_init + ("extends Simulator.Unit_Operations.Adiabatic_Expander;\n" )
         self.OM_data_init = self.OM_data_init + ("extends Simulator.Files.Thermodynamic_Packages."+self.thermoPackage+";\n")

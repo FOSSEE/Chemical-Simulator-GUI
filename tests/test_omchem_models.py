@@ -256,7 +256,7 @@ class TestOMChemModels(unittest.TestCase):
         self.assertEqual(e.name, 'Engstm')
 
         init_code = e.OM_Flowsheet_Init(["Water"])
-        self.assertIn("Simulator.Streams.Energy_Stream", init_code)
+        self.assertIn("Simulator.Streams.EnergyStream", init_code)
 
         eqn_code = e.OM_Flowsheet_Eqn(["Water"])
         self.assertEqual(eqn_code, '')
@@ -393,8 +393,8 @@ class TestOMChemModels(unittest.TestCase):
         self.assertIn("model Tray", init_code)
         self.assertIn("model Reboiler", init_code)
         self.assertIn(f"noOfStages=10,noOfFeeds=1,feedStages={{5}},condensor.condType=\"Total\"", init_code)
-        self.assertIn(f"Simulator.Streams.Energy_Stream {dc.EngStm1.name};", init_code)
-        self.assertIn(f"Simulator.Streams.Energy_Stream {dc.EngStm2.name};", init_code)
+        self.assertIn(f"Simulator.Streams.EnergyStream {dc.EngStm1.name};", init_code)
+        self.assertIn(f"Simulator.Streams.EnergyStream {dc.EngStm2.name};", init_code)
 
         eqn_code = dc.OM_Flowsheet_Eqn(["Benzene", "Toluene"])
         self.assertIn(f"connect({dc.name}.condensor_duty,{dc.EngStm1.name}.In);", eqn_code)
@@ -446,10 +446,10 @@ class TestOMChemModels(unittest.TestCase):
         sc.connect([feed1], [distillate, bottoms])
 
         sc_init = sc.OM_Flowsheet_Init(["Benzene", "Toluene"])
-        self.assertIn("extends Simulator.Unit_Operations.Shortcut_Column;", sc_init)
-        self.assertIn("condType = \"Total\",HKey = 2,LKey = 1);", sc_init)
-        self.assertIn(f"Simulator.Streams.Energy_Stream {sc.EngStm1.name};", sc_init)
-        self.assertIn(f"Simulator.Streams.Energy_Stream {sc.EngStm2.name};", sc_init)
+        self.assertIn("extends Simulator.UnitOperations.ShortcutColumn;", sc_init)
+        self.assertIn("Ctype = \"Total\",HKey = 2,LKey = 1);", sc_init)
+        self.assertIn(f"Simulator.Streams.EnergyStream {sc.EngStm1.name};", sc_init)
+        self.assertIn(f"Simulator.Streams.EnergyStream {sc.EngStm2.name};", sc_init)
 
         sc_eqn = sc.OM_Flowsheet_Eqn(["Benzene", "Toluene"])
         self.assertIn(f"connect({sc.name}.En2,{sc.EngStm1.name}.Out);", sc_eqn)
@@ -457,8 +457,8 @@ class TestOMChemModels(unittest.TestCase):
         self.assertIn(f"connect({sc.name}.Out1,Distillate.In);", sc_eqn)
         self.assertIn(f"connect({sc.name}.Out2,Bottoms.In);", sc_eqn)
         self.assertIn(f"connect(ColFeed1.Out,{sc.name}.In);", sc_eqn)
-        self.assertIn(f"{sc.name}.rebP = 105000;", sc_eqn)
-        self.assertIn(f"{sc.name}.condP = 101325;", sc_eqn)
+        self.assertIn(f"{sc.name}.Preb = 105000;", sc_eqn)
+        self.assertIn(f"{sc.name}.Pcond = 101325;", sc_eqn)
         self.assertIn(f"{sc.name}.mixMolFrac[2,{sc.name}.LKey]=0.99;", sc_eqn)
         self.assertIn(f"{sc.name}.mixMolFrac[3,{sc.name}.HKey]=0.01;", sc_eqn)
         self.assertIn(f"{sc.name}.actR=1.5;", sc_eqn)
@@ -496,7 +496,7 @@ class TestOMChemModels(unittest.TestCase):
 
         # Test OM_Flowsheet_Init
         init_code = cr.OM_Flowsheet_Init(["A", "B"])
-        self.assertIn("Simulator.Streams.Energy_Stream EngStm;", init_code)
+        self.assertIn("Simulator.Streams.EnergyStream EngStm;", init_code)
         self.assertIn("Simulator.Unit_Operations.ConversionReactor R1", init_code)
         self.assertIn("Nr = 1", init_code)
         self.assertIn("X = 0.85", init_code)
