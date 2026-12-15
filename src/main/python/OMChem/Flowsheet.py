@@ -292,12 +292,70 @@ class Flowsheet():
         self.data.append(f"    parameter Integer Nc = {Nc};\n")
         self.data.append(f"    parameter data.GeneralProperties C[Nc] = {{{', '.join(norm_compounds)}}};\n")
 
-        # --- Define streams and unit ops ---
+        print("\n========== UNIT OPERATIONS DEBUG ==========")
+
         for unitop in self.unit_operations:
+            print(
+                "Name:", getattr(unitop, 'name', None),
+                "| Type:", getattr(unitop, 'type', None)
+            )
+
+        print("===========================================\n")
+
+        # --- Define streams and unit ops ---
+        declared_streams = set()
+
+        for unitop in self.unit_operations:
+
             if unitop.type == 'MaterialStream':
-                self.data.append(f"    ms {unitop.name}(Nc = {Nc}, C = {{{', '.join(norm_compounds)}}});\n")
+                self.data.append(
+                    f"    ms {unitop.name}(Nc = {Nc}, C = {{{', '.join(norm_compounds)}}});\n"
+                )
+                declared_streams.add(unitop.name)
+
+            elif unitop.type == 'EngStm':
+                if unitop.name not in declared_streams:
+                    self.data.append(unitop.OM_Flowsheet_Init())
+                    declared_streams.add(unitop.name)
+
+            elif unitop.type == 'ShortCol':
+                print("DEBUG: ShortcutColumn Init Called")
+                print("Class:", type(unitop))
+                print("Name:", unitop.name)
+                print("Energy Stream 1:", unitop.EngStm1.name)
+                print("Energy Stream 2:", unitop.EngStm2.name)
+
+                init_data = unitop.OM_Flowsheet_Init(norm_compounds)
+
+                print("Generated Init Data:")
+                print(init_data)
+
+                self.data.append(init_data)
+
+                declared_streams.add(unitop.EngStm1.name)
+                declared_streams.add(unitop.EngStm2.name)
+                
+            elif unitop.type == 'ShortcutColumn':
+
+                # Initialize ShortcutColumn model and wrapper
+                self.data.append(
+                    unitop.OM_Flowsheet_Initialize() + "\n"
+                )
+
+                # Declare both energy streams
+                for energy_stream in (
+                    unitop.EngStm1,
+                    unitop.EngStm2
+                ):
+                    if energy_stream.name not in declared_streams:
+                        self.data.append(
+                            energy_stream.OM_Flowsheet_Initialize()
+                        )
+                        declared_streams.add(energy_stream.name)
             else:
-                self.data.append(f"    {unitop.OM_Flowsheet_Initialize()}\n")
+                self.data.append(
+                    unitop.OM_Flowsheet_Initialize() + "\n"
+                )
 
         # --- Equations section ---
         self.data.append("\n  equation\n")
@@ -315,11 +373,26 @@ class Flowsheet():
                             output_stream_names.add(stm.name)
 
         for unitop in self.unit_operations:
+
             if unitop.type == 'MaterialStream':
+
                 if unitop.name in output_stream_names:
-                    self.data.append(f"    // Output Stream {unitop.name} property equations are skipped\n")
+                    self.data.append(
+                        f"    // Output Stream {unitop.name} property equations are skipped\n"
+                    )
                 else:
-                    self.data.append(unitop.OM_Flowsheet_Equation(norm_compounds, 'Eqn'))
+                    self.data.append(
+                        unitop.OM_Flowsheet_Equation(norm_compounds, 'Eqn')
+                    )
+
+            elif unitop.type == 'ShortCol':
+                self.data.append(
+                    unitop.OM_Flowsheet_Eqn(norm_compounds)
+                )
+
+            elif unitop.type == 'EngStm':
+                self.data.append(unitop.OM_Flowsheet_Eqn())
+
             else:
                 self.data.append(unitop.OM_Flowsheet_Equation())
 
@@ -426,6 +499,13 @@ class Flowsheet():
             inpstms = safe_streams(getattr(unitop, 'input_stms', None))
             outstms = safe_streams(getattr(unitop, 'output_stms', None))
             engstms = safe_streams(getattr(unitop, 'EngStms', None))
+
+            if not engstms:
+                engstms = safe_streams([
+                    getattr(unitop, 'EngStm1', None),
+                    getattr(unitop, 'EngStm2', None)
+                ])
+
             all_stms = inpstms + outstms + engstms
 
             model_name = unitop.name.lower()

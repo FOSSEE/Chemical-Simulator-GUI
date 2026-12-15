@@ -259,39 +259,63 @@ class ShortcutColumn(UnitOperation):
         self.variables['Preb']['value'] = params[6]
         self.variables['RR']['value'] = params[7]
         self.variables['thermo_package']['value'] = params[8]
+        self.thermo_package = params[8]
 
     def OM_Flowsheet_Equation(self):
         print("Generating equations for:", self.name)
         self.OM_data_eqn = ''
 
-        # Input connections
+        # Material stream input
         if self.input_stms:
-            for i, st in enumerate(self.input_stms.values()):
+            for st in self.input_stms.values():
                 if hasattr(st, 'name') and st.name:
-                    self.OM_data_eqn += f'connect({self.name}.In[{i+1}], {st.name}.Out);\n'
+                    self.OM_data_eqn += (
+                        f'connect({st.name}.Out, {self.name}.In);\n'
+                    )
 
-        # Output connections
+        # Material stream outputs
         if self.output_stms:
-            strcount = 1
-            for strm in self.output_stms.values():
-                if hasattr(strm, 'name') and strm.name:
-                    if strcount == 1:
-                        self.OM_data_eqn += f'connect({strm.name}.In, {self.name}.Out);\n'
-                    else:
-                        self.OM_data_eqn += f'connect({strm.name}.In, {self.name}.Out{strcount});\n'
-                    strcount += 1
+            output_stms = list(self.output_stms.values())
 
-        # Key component specifications (only if available)
-        if 'HKey_x_pc' in self.variables and 'LKey_x_pc' in self.variables:
+            if len(output_stms) >= 1:
+                st = output_stms[0]
+                if hasattr(st, 'name') and st.name:
+                    self.OM_data_eqn += (
+                        f'connect({self.name}.Out1, {st.name}.In);\n'
+                    )
+
+            if len(output_stms) >= 2:
+                st = output_stms[1]
+                if hasattr(st, 'name') and st.name:
+                    self.OM_data_eqn += (
+                        f'connect({self.name}.Out2, {st.name}.In);\n'
+                    )
+
+        # Energy stream connections
+        if getattr(self, 'EngStm1', None) and getattr(self.EngStm1, 'name', None):
             self.OM_data_eqn += (
-                f"{self.name}.x_pc[2, {self.name}.HKey] = {self.variables['HKey_x_pc']['value']};\n"
+                f'connect({self.name}.En1, {self.EngStm1.name}.In);\n'
             )
+
+        if getattr(self, 'EngStm2', None) and getattr(self.EngStm2, 'name', None):
             self.OM_data_eqn += (
-                f"{self.name}.x_pc[3, {self.name}.LKey] = {self.variables['LKey_x_pc']['value']};\n"
+                f'connect({self.EngStm2.name}.Out, {self.name}.En2);\n'
+            )
+
+        # Key component specifications
+        if 'HKey_x_pc' in self.variables and 'LKey_x_pc' in self.variables:
+
+            self.OM_data_eqn += (
+                f'{self.name}.x_pc[2, {self.name}.HKey] = '
+                f'{self.variables["HKey_x_pc"]["value"]};\n'
+            )
+
+            self.OM_data_eqn += (
+                f'{self.name}.x_pc[3, {self.name}.LKey] = '
+                f'{self.variables["LKey_x_pc"]["value"]};\n'
             )
 
         return self.OM_data_eqn
-
 
 class DistillationColumn(UnitOperation):
     def __init__(self,name='DistillationColumn'):
