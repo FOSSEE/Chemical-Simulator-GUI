@@ -104,13 +104,9 @@ class UnitOperation():
         self.OM_data_init = ''
 
         if(self.thermo_pack_req):
-            if len(self.extra)>1:   
-                for i in range(len(self.extra)):
-                    latest = ''
-                    for j in range(self.extra[i]):
-                        if self.extra[i][j]!='.':
-                            latest += self.extra[i][j]
-                        self.for_naming[i] = latest   
+            if len(self.extra)>1:
+                # Modelica model names cannot contain '.', e.g. 'DistillationColumn.Cond'
+                self.for_naming = [e.replace('.', '') for e in self.extra]
 
         if(self.thermo_pack_req):
             if len(self.extra)==1:
@@ -133,10 +129,9 @@ class UnitOperation():
                         self.OM_data_init += ('extends Simulator.UnitOperations.'+self.extra[i]+';\n')
                         for j in range(len(self.extra)-1):
                             self.OM_data_init += (self.for_naming[j] + str(self.counter) +' ' + self.for_naming[j] + '#' + self.multidict[j] + ';\n')
+                        self.OM_data_init += ('end '+self.for_naming[i]+str(self.counter)+';\n')
 
-                            self.OM_data_init += ('end '+self.for_naming[i]+str(self.counter)+';\n')
-
-                    self.OM_data_init += self.for_naming[i] + str(self.counter) + ' ' + self.for_naming + '(Nc = ' + str(len(self.compounds))
+                self.OM_data_init += self.for_naming[-1] + str(self.counter) + ' ' + self.name + '(Nc = ' + str(len(self.compounds))
                  
             C = ', '.join(_normalize_compound_name(c) for c in self.compounds)
             self.OM_data_init += ',C = {' + C + '}'  
@@ -198,7 +193,17 @@ class UnitOperation():
 
         # Mode setting
         if hasattr(self, 'mode') and self.mode:
-            self.OM_data_eqn += f'{self.name}.{self.mode} = {self.mode_val};\n'
+            mode_value = self.mode_val
+
+            # If mode_val is None, use the selected mode's variable value
+            if mode_value is None:
+                mode_value = self.variables.get(self.mode, {}).get('value')
+
+            # Final fallback: never generate None in Modelica
+            if mode_value is None:
+                mode_value = 1
+
+            self.OM_data_eqn += f'{self.name}.{self.mode} = {mode_value};\n'
 
         return self.OM_data_eqn
 
@@ -450,9 +455,12 @@ class DistillationColumn(UnitOperation):
             self.OM_data_eqn = self.OM_data_eqn + (self.output_stms[1].name + '.F_pc[1,:' +
                                str(self.compounds.index(self.variables['C_Spec']['comp']) + 1) + '] = ' + str(
                                self.variables['C_Spec']['value']) + ';\n')
-        else:
+        elif self.mode:
             self.OM_data_eqn = self.OM_data_eqn + (
-                    self.name + '.Condenser.' + self.mode + '=' + str(self.modeVal) + ';\n')
+                    self.name + '.condenser.' + self.mode + '=' + str(self.mode_val) + ';\n')
+        else:
+            raise ValueError(
+                "Unsupported condenser specification: " + str(self.variables['C_Spec']['type']))
 
         if self.variables['R_Spec']['type'] == "Product Molar Flow   (mol/s)":
             self.OM_data_eqn = self.OM_data_eqn + (self.output_stms[2].name + '.' + 'F_p[1] = ' + str(
@@ -890,7 +898,7 @@ class Heater(UnitOperation):
             'Tout'  : {'name':'Outlet Temperature',     'value':298.15,  'unit':'K'},
             'Tdel'  : {'name':'Temperature Increase',   'value':0,       'unit':'K'},
             'Q'     : {'name':'Heat Added',             'value':0,       'unit':'W'},
-            'xvapout':  {'name':'Outlet Vapour',        'value':None,    'unit':''}
+            'xvapout':  {'name':'Outlet Vapour',        'value':1,       'unit':''}
         }
 
 class Cooler(UnitOperation):
@@ -912,8 +920,8 @@ class Cooler(UnitOperation):
             'Eff'   : {'name':'Efficiency',                 'value':1,          'unit':''},
             'Tout'  : {'name':'Outlet Temperature',         'value':298.15,     'unit':'K'},
             'Tdel'  : {'name':'Temperature Increase',       'value':0,          'unit':'K'},
-            'Q'     : {'name':'Heat Added',                 'value':0,          'unit':'W'},
-            'xvap'  : {'name':'Vapour Phase Mole Fraction', 'value':None,       'unit':'g/s'},
+            'Q'     : {'name':'Heat Removed',               'value':0,          'unit':'W'},
+            'xvap'  : {'name':'Outlet Vapour',              'value':1,          'unit':'g/s'},
         }
 
 class AdiabaticCompressor(UnitOperation):

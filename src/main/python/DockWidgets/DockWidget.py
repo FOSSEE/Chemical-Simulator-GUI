@@ -10,23 +10,45 @@ from PyQt5.QtWidgets import *
 from PyQt5.QtGui import *
 from PyQt5.uic import loadUiType
 from python.utils.ComponentSelector import *
+from PyQt5.QtWidgets import QApplication
+from PyQt5.QtCore import QThread
 from python.utils.Graphics import *
+from python.utils.NumberFormatting import format_result
+
+def debug_parent_thread(widget, location):
+    app = QApplication.instance()
+
+    if app is None:
+        return
+
+    current_thread = QThread.currentThread()
+    widget_thread = widget.thread()
+    main_thread = app.thread()
+
+    print(
+        f"[PARENT THREAD] {location} | "
+        f"Current is Main: {current_thread == main_thread} | "
+        f"Widget belongs to Main: {widget_thread == main_thread} | "
+        f"Current matches Widget: {current_thread == widget_thread}"
+    )
 
 class BaseDockWidget(QDockWidget):
     """
     Base class for all DockWidgets in the application.
-    Centralizes common methods (error popups, close events, locking UI) 
+    Centralizes common methods (error popups, close events, locking UI)
     and standardizes variable names across all simulation parameter docks.
     """
     def __init__(self, parent=None):
         super().__init__(parent)
-        
+
+        self._has_autosized = False
+
         # Standardized list/dict to hold all input Qt Widgets
         self.input_dict = []
-        
+
         # Standardized list/dict to hold final parameter values for simulation
         self.dict = []
-        
+
     def show_error(self):
         """Standard error popup for missing or invalid data."""
         QMessageBox.about(self, 'Important', "Please fill all fields with data")
@@ -42,9 +64,411 @@ class BaseDockWidget(QDockWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
-        curr_name = getattr(self, 'name', None) or getattr(getattr(self, 'obj', None), 'name', None)
+
+        curr_name = getattr(self, 'name', None) or getattr(
+            getattr(self, 'obj', None), 'name', None
+        )
+
         if hasattr(self, 'le_name') and curr_name:
             self.le_name.setText(curr_name)
+
+        self.refresh_connections()
+
+        QTimer.singleShot(0, self._autosize)
+
+    def _autosize(self):
+        try:
+            content = self.widget()
+
+            if content is None:
+                return
+
+            if content.layout():
+                content.layout().activate()
+
+            content.ensurePolished()
+            content.adjustSize()
+
+            hint = content.sizeHint()
+
+            screen = QApplication.primaryScreen().availableGeometry()
+
+            desired_w = min(
+                max(250, hint.width() + 30),
+                int(screen.width() * 0.4)
+            )
+
+            desired_h = min(
+                max(200, hint.height() + 50),
+                int(screen.height() * 0.85)
+            )
+
+            mw = self.parent()
+
+            if isinstance(mw, QMainWindow) and not self.isFloating():
+                mw.resizeDocks([self], [desired_w], Qt.Horizontal)
+                mw.resizeDocks([self], [desired_h], Qt.Vertical)
+            else:
+                self.resize(desired_w, desired_h)
+
+        except Exception as e:
+            print(f"[DockWidget] Autosize failed for {self.windowTitle()}: {e}")
+
+    def setup_connections_tab(self, node):
+        """Add a Connections tab with one Upstream row per inlet and one
+        Downstream row per outlet of the given NodeItem."""
+        self.node_item = node
+        self.connections_tab = QWidget()
+        self.connections_layout = QFormLayout(self.connections_tab)
+
+        tabs = getattr(self, 'tabWidget', None)
+        if tabs is None:
+            # Single-page docks (Mixer, Splitter, Flash, ...) get wrapped in a tab widget
+            page = self.widget()
+            if page is None:
+                # Splitter and CompoundSeparator place their inputs directly on the dock
+                page = QWidget()
+                for child in self.findChildren(QWidget, options=Qt.FindDirectChildrenOnly):
+                    if child.objectName().startswith('qt_dockwidget'):
+                        continue  # the dock's own float/close buttons
+                    geometry, visible = child.geometry(), child.isVisibleTo(self)
+                    child.setParent(page)
+                    child.setGeometry(geometry)
+                    child.setVisible(visible)
+            tabs = QTabWidget()
+            tabs.addTab(page, "Input Data")
+            self.setWidget(tabs)
+        tabs.addTab(self.connections_tab, "Connections")
+        tabs.currentChanged.connect(lambda _: self.refresh_connections())
+        self.refresh_connections()
+
+    def refresh_connections(self):
+        layout = getattr(self, "connections_layout", None)
+        node = getattr(self, "node_item", None)
+
+        if layout is None or node is None:
+            return
+
+        while layout.rowCount():
+            layout.removeRow(0)
+
+        scene = node.scene()
+        if scene is None:
+            return
+
+        is_material_stream = node.type == "MaterialStream"
+
+        canvas_nodes = [
+            item for item in scene.items()
+            if hasattr(item, "input")
+            and hasattr(item, "output")
+            and hasattr(item, "obj")
+        ]
+
+        material_streams = [
+            item for item in canvas_nodes
+            if item.type == "MaterialStream"
+        ]
+
+        other_components = [
+            item for item in canvas_nodes
+            if item.type != "MaterialStream" and item is not node
+        ]
+
+        for label, sockets, lines_attr, peer_attr, direction in (
+            ("Upstream", node.input, "in_lines", "source", "Upstream"),
+            ("Downstream", node.output, "out_lines", "target", "Downstream"),
+        ):
+            for i, socket in enumerate(sockets, start=1):
+                lines = getattr(socket, lines_attr, [])
+                line = lines[0] if lines else None
+                peer = getattr(line, peer_attr, None) if line else None
+
+                connected = (
+                    peer is not None
+                    and getattr(peer, "parent", None) is not None
+                )
+
+                current_peer = peer.parent if connected else None
+
+                combo = QComboBox()
+
+                if connected:
+                    combo.addItem(current_peer.name, current_peer)
+                else:
+                    combo.addItem("Not Connected", None)
+
+                if is_material_stream:
+                    candidates = []
+
+                    for component in other_components:
+                        if direction == "Upstream":
+                            # Component output -> MaterialStream input
+                            has_free_socket = any(
+                                not s.out_lines for s in component.output
+                            )
+                        else:
+                            # MaterialStream output -> Component input
+                            has_free_socket = any(
+                                not s.in_lines for s in component.input
+                            )
+
+                        if has_free_socket:
+                            candidates.append(component)
+
+                    candidates.sort(key=lambda item: item.name.lower())
+
+                else:
+                    ms_side = "output" if direction == "Upstream" else "input"
+
+                    candidates = [
+                        ms for ms in material_streams
+                        if ms is current_peer
+                        or not self.is_material_stream_side_in_use(ms, ms_side)
+                    ]
+
+                    candidates.sort(key=lambda item: item.name.lower())
+
+                for candidate in candidates:
+                    if candidate is not current_peer:
+                        combo.addItem(candidate.name, candidate)
+
+                combo.setEnabled(not bool(lines))
+
+                combo.activated.connect(
+                    lambda index, d=direction, s=socket, c=combo:
+                        self.connect_material_stream(
+                            d, s, c.itemData(index)
+                        )
+                        if c.itemData(index) is not None else None
+                )
+
+                btn = QPushButton("Disconnect")
+                btn.setEnabled(connected)
+
+                btn.clicked.connect(
+                    lambda _, l=line:
+                        QTimer.singleShot(
+                            0,
+                            lambda: self.disconnect_line(l)
+                        ) if l is not None else None
+                )
+
+                row = QHBoxLayout()
+                row.addWidget(combo)
+                row.addWidget(btn)
+
+                layout.addRow(f"{label} {i}:", row)
+
+    def disconnect_line(self, line):
+        """Disconnect a connection through the container's deletion workflow."""
+        if self.container is not None and line is not None:
+            self.container.delete([line])
+
+    def is_material_stream_side_in_use(self, ms_node, side, except_line=None):
+        """Check only the requested MaterialStream side."""
+        if side == "input":
+            sockets = getattr(ms_node, "input", [])
+            lines_attr = "in_lines"
+        else:
+            sockets = getattr(ms_node, "output", [])
+            lines_attr = "out_lines"
+
+        return any(
+            line is not except_line
+            for socket in sockets
+            for line in getattr(socket, lines_attr, [])
+        )
+
+
+    def connect_material_stream(self, direction, component_socket, selected_node):
+        """
+        Connect MaterialStreams and unit operations using NodeLine
+        and the normal model connection mechanism.
+        """
+        from python.utils.Graphics import NodeLine
+
+        if selected_node is None:
+            return
+
+        current_node = self.node_item
+
+        if current_node is None:
+            return
+
+        is_material_stream = current_node.type == "MaterialStream"
+
+        if is_material_stream:
+            if selected_node.type == "MaterialStream":
+                return
+        else:
+            if selected_node.type != "MaterialStream":
+                return
+
+        scene = current_node.scene()
+
+        if scene is None or selected_node.scene() is not scene:
+            QMessageBox.warning(
+                self,
+                "Connection Error",
+                "Selected component is not present on the current canvas."
+            )
+            return
+
+        if is_material_stream:
+            # Check only the side being connected.
+            ms_side = "input" if direction == "Upstream" else "output"
+
+            if self.is_material_stream_side_in_use(current_node, ms_side):
+                QMessageBox.warning(
+                    self,
+                    "MaterialStream Unavailable",
+                    f"{current_node.name} {ms_side} is already connected."
+                )
+                return
+
+            if direction == "Upstream":
+                # Selected component output -> Current MS input
+                if component_socket.type != "in" or component_socket.in_lines:
+                    return
+
+                source = next(
+                    (s for s in selected_node.output if not s.out_lines),
+                    None
+                )
+                target = component_socket
+
+            else:
+                # Current MS output -> Selected component input
+                if component_socket.type != "op" or component_socket.out_lines:
+                    return
+
+                source = component_socket
+                target = next(
+                    (s for s in selected_node.input if not s.in_lines),
+                    None
+                )
+
+        else:
+            # Check only the selected MaterialStream side.
+            ms_side = "output" if direction == "Upstream" else "input"
+
+            if self.is_material_stream_side_in_use(selected_node, ms_side):
+                QMessageBox.warning(
+                    self,
+                    "MaterialStream Unavailable",
+                    f"{selected_node.name} {ms_side} is already connected."
+                )
+                return
+
+            if direction == "Upstream":
+                # Selected MS output -> Current component input
+                if component_socket.type != "in" or component_socket.in_lines:
+                    return
+
+                source = next(
+                    (s for s in selected_node.output if not s.out_lines),
+                    None
+                )
+                target = component_socket
+
+            else:
+                # Current component output -> Selected MS input
+                if component_socket.type != "op" or component_socket.out_lines:
+                    return
+
+                source = component_socket
+                target = next(
+                    (s for s in selected_node.input if not s.in_lines),
+                    None
+                )
+
+        if source is None or target is None:
+            QMessageBox.warning(
+                self,
+                "Connection Error",
+                "No available socket found for this connection."
+            )
+            return
+
+        try:
+            line = NodeLine(
+                source.get_center(),
+                target.get_center(),
+                "op"
+            )
+
+            # Follow the same sequence as normal canvas connections.
+            source.out_lines.append(line)
+            scene.addItem(line)
+
+            line.source = source
+            line.target = target
+
+            target.in_lines.append(line)
+
+            # Rebuild the path after both endpoints are assigned.
+            line.pointB = target.get_center()
+
+            stream_types = ["MaterialStream", "EngStm"]
+
+            if source.parent.obj.type not in stream_types:
+                source.parent.obj.add_connection(
+                    0, source.id, target.parent.obj
+                )
+
+            if target.parent.obj.type not in stream_types:
+                target.parent.obj.add_connection(
+                    1, target.id, source.parent.obj
+                )
+
+            for endpoint in (source, target):
+                endpoint_node = endpoint.parent
+
+                if endpoint_node.obj.type not in stream_types:
+                    endpoint_node.simulation_valid = False
+
+            container = getattr(current_node, "container", None)
+
+            if container is not None:
+                if hasattr(container, "invalidate_simulation_state"):
+                    container.invalidate_simulation_state()
+
+                if hasattr(container, "graphics"):
+                    container.graphics.push_snapshot()
+
+            target_node = target.parent
+            source_node = source.parent
+
+            if (
+                target_node.obj.type == "Splitter"
+                and hasattr(target_node.dock_widget, "auto_distribute_from_input")
+            ):
+                target_node.dock_widget.auto_distribute_from_input()
+
+            if (
+                source_node.obj.type == "Splitter"
+                and hasattr(source_node.dock_widget, "update_connected_component_names")
+            ):
+                QTimer.singleShot(
+                    0,
+                    source_node.dock_widget.update_connected_component_names
+                )
+
+            # Refresh both property windows after connection.
+            for endpoint_node in (source_node, target_node):
+                dock = getattr(endpoint_node, "dock_widget", None)
+                if dock and hasattr(dock, "refresh_connections"):
+                    QTimer.singleShot(0, dock.refresh_connections)
+
+        except Exception as e:
+            print("[DEBUG] Dropdown connection failed:", e)
+
+            QMessageBox.warning(
+                self,
+                "Connection Error",
+                f"Could not create connection.\n{str(e)}"
+            )
 
     def setup_name_editor(self):
         """
@@ -278,7 +702,7 @@ class BaseDockWidget(QDockWidget):
 ui_dialog,_ = loadUiType(parentPath+'/ui/DockWidgets/DockWidget.ui')
 
 class DockWidget(BaseDockWidget,ui_dialog):
-    
+
     def __init__(self,name,comptype,obj,container, parent=None):
         BaseDockWidget.__init__(self,parent)
         self.name=name
@@ -297,7 +721,8 @@ class DockWidget(BaseDockWidget,ui_dialog):
             layout.setContentsMargins(4, 4, 4, 4)
             # Re-parent the tabWidget into the layout
             if hasattr(self, 'tabWidget'):
-                self.tabWidget.setParent(None)  # detach from absolute position
+                debug_parent_thread(self.tabWidget, "DockWidget.py - tabWidget")
+                self.tabWidget.setParent(None) # detach from absolute position
                 layout.addWidget(self.tabWidget)
             content.setLayout(layout)
 
@@ -310,14 +735,25 @@ class DockWidget(BaseDockWidget,ui_dialog):
             tab_layout.addWidget(self.setup_name_editor())
             if hasattr(self, 'groupBox'):
                 self.groupBox.setParent(None)
+                self.groupBox.setSizePolicy(
+                    QSizePolicy.Expanding,
+                    QSizePolicy.Fixed
+                )
+                self.groupBox.setMinimumSize(0, 0)
                 tab_layout.addWidget(self.groupBox)
             if hasattr(self, 'groupBox_2'):
                 self.groupBox_2.setParent(None)
-                tab_layout.addWidget(self.groupBox_2, 1)  # stretch factor
+                self.groupBox_2.setSizePolicy(
+                    QSizePolicy.Expanding,
+                    QSizePolicy.Fixed
+                )
+                self.groupBox_2.setMinimumSize(0, 0)
+                tab_layout.addWidget(self.groupBox_2)
             if hasattr(self, 'pushButton_2'):
                 self.pushButton_2.setParent(None)
                 tab_layout.addWidget(self.pushButton_2)
             self.tab.setLayout(tab_layout)
+            tab_layout.addStretch(1)
         elif hasattr(self, 'tab') and self.tab.layout() is not None:
             self.tab.layout().insertWidget(0, self.setup_name_editor())
 
@@ -328,13 +764,13 @@ class DockWidget(BaseDockWidget,ui_dialog):
         self.input_dict = {}
         self.modes()
         self.comboBox.currentIndexChanged.connect(self.mode_selection)
-       
+
         #print("constructor ", self.input_dict)
         self.pushButton_2.clicked.connect(self.param)
 
         self.dict = {}          # a dictionary
         self.container = container
-        
+
     # input data tab
     def modes(self):
         modes_list = self.obj.modes_list
@@ -355,7 +791,7 @@ class DockWidget(BaseDockWidget,ui_dialog):
     def mode_selection(self):
         self.input_dict= {}
         for i in reversed(range(self.formLayout.count())):
-            self.formLayout.removeRow(i) 
+            self.formLayout.removeRow(i)
         #print(self.comboBox.currentText())
         for i in self.obj.variables:
             if self.obj.variables[i]['name'] == self.comboBox.currentText():
@@ -364,26 +800,42 @@ class DockWidget(BaseDockWidget,ui_dialog):
         self.input_dict = self.obj.param_getter(currentText)
         #print('mode selection ', self.input_dict)
         self.input_params_list()
-            
+
+
     def input_params_list(self):
         try:
-            #print("input_params_list ", self.input_dict)
-            for c,i in enumerate(self.input_dict):
-                #print(i)
-                if i == None:
+            for c, i in enumerate(self.input_dict):
+                if i is None:
                     continue
-                l = QLineEdit(str(self.obj.variables[i]['value']))
+
+                value = self.obj.variables[i]['value']
+
+                # Replace None with 1 in both GUI and model object
+                if value is None:
+                    value = 1
+                    self.obj.variables[i]['value'] = value
+
+                l = QLineEdit(str(value))
                 l.setFixedWidth(80)
+
                 lay = QGridLayout()
-                lay.addWidget(QLabel(self.obj.variables[i]['name']+":"),0,0, alignment=Qt.AlignLeft)
-                lay.addWidget(l,0,1, alignment=Qt.AlignCenter)
-                lay.addWidget(QLabel(self.obj.variables[i]['unit']),0,2, alignment=Qt.AlignLeft)
+                lay.addWidget(
+                    QLabel(self.obj.variables[i]['name'] + ":"),
+                    0, 0, alignment=Qt.AlignLeft
+                )
+                lay.addWidget(l, 0, 1, alignment=Qt.AlignCenter)
+                lay.addWidget(
+                    QLabel(self.obj.variables[i]['unit']),
+                    0, 2, alignment=Qt.AlignLeft
+                )
+
                 self.formLayout.addRow(lay)
                 self.input_dict[i] = l
+
         except Exception as e:
             print(f"[UI] Submit failed for {self.name}: {e}")
             print(e)
-        # moved the function to BaseDockWidget class ( )
+
 
     def param(self):
         try:
@@ -394,22 +846,23 @@ class DockWidget(BaseDockWidget,ui_dialog):
             #print("param.input_dict ", self.input_dict)
             for i in self.input_dict:
                 if (self.input_dict[i] == None):
-                    continue                  
+                    continue
                 else:
                     #print(self.input_dict[i], i, self.obj.type)
-                    if (self.input_dict[i].text()):
-                        self.dict[i] = self.input_dict[i].text()
+                    value = self.input_dict[i].text().strip()
+
+                    if value:
+                        self.dict[i] = value
                     else:
-                        #print(self.input_dict[i].text())
                         self.show_error()
-                        break
-            
+                        return
+
             #print("param ", self.dict)
             self.obj.param_setter(self.dict)
             print(f"[UI] Submit successful for {self.name}")
 
             for i in self.container.graphics.graphicsView.items():
-                try: 
+                try:
                     if(i.name == self.name):
                         i.update_tooltip()
                 except:
@@ -422,7 +875,7 @@ class DockWidget(BaseDockWidget,ui_dialog):
                 except Exception:
                     pass
             self.hide()
-            
+
         except Exception as e:
             print(f"[UI] Submit failed for {self.name}: {e}")
             print(e)
@@ -448,7 +901,11 @@ class DockWidget(BaseDockWidget,ui_dialog):
                     rowPosition = self.tableWidget.rowCount()
                     self.tableWidget.insertRow(rowPosition)
                     self.tableWidget.setItem(rowPosition , 0, QTableWidgetItem(obj.variables[val]['name']))
-                    self.tableWidget.setItem(rowPosition , 1, QTableWidgetItem(resultval))
+                    self.tableWidget.setItem(
+                        rowPosition,
+                        1,
+                        QTableWidgetItem(format_result(resultval))
+                    )
                     self.tableWidget.setItem(rowPosition , 2, QTableWidgetItem(obj.variables[val]['unit']))
                     self.tableWidget.resizeColumnsToContents()
 
@@ -465,4 +922,4 @@ class DockWidget(BaseDockWidget,ui_dialog):
         except Exception as e:
             print(f"[UI] Submit failed for {self.name}: {e}")
             print(e)
-            # moved the function to BaseDockWidget class
+            # moved the function to BaseDockWidget classf.setMinimumSize(250, 200)

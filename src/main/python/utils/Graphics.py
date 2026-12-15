@@ -3,6 +3,7 @@ from PyQt5.QtWidgets import *
 from PyQt5.QtGui import *
 import PyQt5.QtGui as QtGui
 import PyQt5.QtCore as QtCore
+from PyQt5.QtCore import QThread
 import PyQt5.QtWidgets as QtWidgets
 from PyQt5.QtWidgets import QLineEdit
 from PyQt5 import QtSvg
@@ -131,9 +132,7 @@ class Graphics(object):
                 """Compute socket center in scene coords without relying on mapToScene."""
                 r = socket.boundingRect()
                 local_center = QtCore.QPointF(r.x() + r.width() / 2, r.y() + r.height() / 2)
-                if socket.parentItem() is not None:
-                    return socket.parentItem().scenePos() + socket.pos() + local_center
-                return local_center
+                return socket.parentItem().scenePos() + socket.pos() + local_center
 
             connected_pairs = set()  # avoid duplicate lines (src_name, src_id, tgt_name, tgt_id)
 
@@ -208,19 +207,27 @@ class Graphics(object):
             import traceback; traceback.print_exc()
 
 
+
     def save_canvas(self):
         try:
             from python.utils.ComponentSelector import compound_selected
 
-            data = {"items": [], "connections": [], "compounds": list(compound_selected)}
+            data = {
+                "items": [],
+                "connections": [],
+                "partial_connections": [],
+                "compounds": list(compound_selected)
+            }
 
             for item in self.scene.items():
                 if isinstance(item, NodeItem):
                     obj = item.obj
                     has_stms = hasattr(obj, "input_stms") and hasattr(obj, "output_stms")
+
                     if has_stms:
                         saved_in, saved_out = obj.input_stms, obj.output_stms
                         obj.input_stms, obj.output_stms = {}, {}
+
                     try:
                         obj_copy = copy.deepcopy(obj)
                     finally:
@@ -235,23 +242,60 @@ class Graphics(object):
                     })
 
             for item in self.scene.items():
-                if isinstance(item, NodeLine):
-                    src = getattr(item, "source", None)
-                    tgt = getattr(item, "target", None)
-                    if src is not None and tgt is not None and src.parent is not None and tgt.parent is not None:
-                        data["connections"].append({
-                            "source_name": src.parent.obj.name,
-                            "source_id": src.id,
-                            "target_name": tgt.parent.obj.name,
-                            "target_id": tgt.id,
-                        })
+                if not isinstance(item, NodeLine):
+                    continue
 
-            print(f"[DEBUG] save_canvas: {len(data['items'])} items, {len(data['connections'])} connections")
+                src = item.source
+                tgt = item.target
+
+                # Complete connection
+                if src is not None and tgt is not None:
+                    if src.parent is None or tgt.parent is None:
+                        continue
+
+                    data["connections"].append({
+                        "source_name": src.parent.obj.name,
+                        "source_id": src.id,
+                        "target_name": tgt.parent.obj.name,
+                        "target_id": tgt.id,
+                    })
+
+                # Partial connection with attached source
+                elif src is not None and tgt is None:
+                    if src.parent is None:
+                        continue
+
+                    data["partial_connections"].append({
+                        "attached_side": "source",
+                        "attached_name": src.parent.obj.name,
+                        "attached_id": src.id,
+                        "free_point": (item.pointB.x(), item.pointB.y()),
+                    })
+
+                # Partial connection with attached target
+                elif src is None and tgt is not None:
+                    if tgt.parent is None:
+                        continue
+
+                    data["partial_connections"].append({
+                        "attached_side": "target",
+                        "attached_name": tgt.parent.obj.name,
+                        "attached_id": tgt.id,
+                        "free_point": (item.pointA.x(), item.pointA.y()),
+                    })
+
+            print(
+                f"[DEBUG] save_canvas: {len(data['items'])} items, "
+                f"{len(data['connections'])} connections, "
+                f"{len(data['partial_connections'])} partial connections"
+            )
+
             return data
 
         except Exception as e:
             print("[DEBUG] save_canvas failed:", e)
             return None
+
 
     def push_snapshot(self):
         from python.utils.undo_manager import push, clean_file
@@ -373,6 +417,95 @@ class Graphics(object):
                 except Exception as e:
                     print("[DEBUG] load_canvas_from_snapshot: rebuild connection failed:", e)
 
+            # Restore partial connections
+            for conn in snapshot.get("partial_connections", []):
+                try:
+                    attached_item = name_to_item.get(conn["attached_name"])
+
+                    if attached_item is None:
+                        continue
+
+                    free_point_data = conn["free_point"]
+                    free_point = QtCore.QPointF(
+                        free_point_data[0],
+                        free_point_data[1]
+                    )
+
+                    attached_side = conn["attached_side"]
+
+                    if attached_side == "source":
+                        socket = next(
+                            (
+                                s for s in attached_item.output
+                                if s.id == conn["attached_id"]
+                            ),
+                            None
+                        )
+
+                        if socket is None:
+                            continue
+
+                        if socket.out_lines:
+                            print("[DEBUG] Partial source socket already occupied.")
+                            continue
+
+                        line = NodeLine(
+                            socket.get_center(),
+                            free_point,
+                            'op'
+                        )
+
+                        line.source = socket
+                        socket.out_lines.append(line)
+
+                    elif attached_side == "target":
+                        socket = next(
+                            (
+                                s for s in attached_item.input
+                                if s.id == conn["attached_id"]
+                            ),
+                            None
+                        )
+
+                        if socket is None:
+                            continue
+
+                        if socket.in_lines:
+                            print("[DEBUG] Partial target socket already occupied.")
+                            continue
+
+                        line = NodeLine(
+                            free_point,
+                            socket.get_center(),
+                            'in'
+                        )
+
+                        line.target = socket
+                        socket.in_lines.append(line)
+
+                    else:
+                        continue
+
+                    self.scene.addItem(line)
+
+                    # Rebuild route and draggable endpoint marker.
+                    line.pointA = line.pointA
+                    line.pointB = line.pointB
+
+                    print(
+                        f"[DEBUG] Restored partial connection: {attached_side}"
+                    )
+
+                except Exception as e:
+                    print(
+                        "[DEBUG] load_canvas_from_snapshot: "
+                        "restore partial connection failed:",
+                        e
+                    )
+
+            if hasattr(container, "update_components_editability"):
+                container.update_components_editability()
+
             self._restore_counters(container.unit_operations)
 
         except Exception as e:
@@ -384,7 +517,7 @@ class Graphics(object):
 class NodeLine(QtWidgets.QGraphicsPathItem):
     HOP_RADIUS = 6  # size of the bend drawn where two lines cross
 
-    def __init__(self, pointA, pointB , socket):
+    def __init__(self, pointA, pointB, socket):
         super(NodeLine, self).__init__()
         self._route = []
         self._previous_scene = None
@@ -393,12 +526,21 @@ class NodeLine(QtWidgets.QGraphicsPathItem):
         self.socket = socket
         self._source = None
         self._target = None
+        self._dragging_free_endpoint = False
+        self._free_endpoint_radius = 12
+        self._hovered = False
         self.setZValue(-1)
-        self.setBrush(QtGui.QColor(0,70,70,120))
+        self.setFlags(
+            QtWidgets.QGraphicsItem.ItemIsSelectable
+            | QtWidgets.QGraphicsItem.ItemIsFocusable
+        )
+        self.setAcceptHoverEvents(True)
+        self.setAcceptedMouseButtons(QtCore.Qt.LeftButton | QtCore.Qt.RightButton)
+        self.setBrush(QtGui.QColor(0, 70, 70, 120))
         self.pen = QtGui.QPen()
         self.pen.setStyle(QtCore.Qt.SolidLine)
         self.pen.setWidth(2)
-        self.pen.setColor(QtGui.QColor(0,70,70,220))
+        self.pen.setColor(QtGui.QColor(0, 70, 70, 220))
         self.setPen(self.pen)
 
     def _compute_route(self):
@@ -479,23 +621,67 @@ class NodeLine(QtWidgets.QGraphicsPathItem):
         r = self.HOP_RADIUS
         hops = self._find_hops()
         path.moveTo(*self._route[0])
+
         for i, ((x1, y1), (x2, y2)) in enumerate(zip(self._route, self._route[1:])):
             if i in hops:
                 direction = 1 if x2 > x1 else -1
                 last_x = x1
+
                 for hx in sorted(set(hops[i]), key=lambda x: (x - x1) * direction):
                     start_x = hx - direction * r
                     if (start_x - last_x) * direction < 0:
-                        continue  # overlaps the previous hop
+                        continue
+
                     path.lineTo(start_x, y1)
-                    # Arc over the top of the crossing line
+
                     if direction > 0:
                         path.arcTo(QtCore.QRectF(hx - r, y1 - r, 2 * r, 2 * r), 180, -180)
                     else:
                         path.arcTo(QtCore.QRectF(hx - r, y1 - r, 2 * r, 2 * r), 0, 180)
+
                     last_x = hx + direction * r
+
             path.lineTo(x2, y2)
+
+        # Show a draggable marker at the free endpoint of a partial line.
+        if (self.source is None) != (self.target is None):
+            free_point = self._pointA if self.source is None else self._pointB
+            radius = self._free_endpoint_radius
+
+            path.addEllipse(
+                QtCore.QRectF(
+                    free_point.x() - radius,
+                    free_point.y() - radius,
+                    radius * 2,
+                    radius * 2
+                )
+            )
+            self.setZValue(1)
+        else:
+            self.setZValue(-1)
+
         self.setPath(path)
+
+    def shape(self):
+        path = QtGui.QPainterPath()
+
+        # For partial connections, only the free endpoint
+        # should receive mouse events.
+        if (self.source is None) != (self.target is None):
+            free_point = self._pointA if self.source is None else self._pointB
+            radius = self._free_endpoint_radius
+
+            path.addEllipse(QtCore.QRectF(
+                free_point.x() - radius,
+                free_point.y() - radius,
+                radius * 2,
+                radius * 2
+            ))
+            return path
+
+        stroker = QtGui.QPainterPathStroker()
+        stroker.setWidth(10.0)
+        return stroker.createStroke(self.path())
 
     def _refresh_crossing_lines(self, rect, scene=None):
         """Redraw other lines in `rect`, since their hops over this line may have changed."""
@@ -523,48 +709,285 @@ class NodeLine(QtWidgets.QGraphicsPathItem):
         return super(NodeLine, self).itemChange(change, value)
 
     def paint(self, painter, option, widget):
-        painter.setPen(self.pen)
+        pen = QtGui.QPen(self.pen)
+        if self.isSelected():
+            pen.setColor(QtGui.QColor(220, 53, 69))
+            pen.setWidth(3)
+        elif getattr(self, "_hovered", False):
+            pen.setColor(QtGui.QColor(0, 123, 255))
+            pen.setWidth(3)
+        painter.setPen(pen)
         painter.drawPath(self.path())
+
+    def mousePressEvent(self, event):
+        if self.source is None or self.target is None:
+            free_point = self._pointA if self.source is None else self._pointB
+
+            if QtCore.QLineF(
+                event.scenePos(), free_point
+            ).length() <= self._free_endpoint_radius:
+
+                self._dragging_free_endpoint = True
+
+                # Show all component ports while dragging.
+                self._set_all_sockets_visible(True)
+
+                event.accept()
+                return
+
+            event.ignore()
+            return
+
+        if event.button() in (QtCore.Qt.LeftButton, QtCore.Qt.RightButton):
+            if self.scene() and not (event.modifiers() & QtCore.Qt.ControlModifier):
+                self.scene().clearSelection()
+            self.setSelected(True)
+            self.setFocus()
+            event.accept()
+            return
+
+        event.ignore()
+
+    def mouseMoveEvent(self, event):
+        if self._dragging_free_endpoint:
+            new_point = event.scenePos()
+
+            if self.source is None:
+                self.pointA = new_point
+            else:
+                self.pointB = new_point
+
+            event.accept()
+            return
+
+        event.ignore()
+
+    def mouseReleaseEvent(self, event):
+        if self._dragging_free_endpoint:
+            self._dragging_free_endpoint = False
+
+            self._try_reconnect(event.scenePos())
+
+            # Hide ports after completing the drag.
+            self._set_all_sockets_visible(False)
+
+            event.accept()
+            return
+
+        event.ignore()
+
+    def _set_all_sockets_visible(self, visible):
+        if self.scene() is None:
+            return
+
+        for item in self.scene().items():
+            if isinstance(item, NodeItem):
+                for socket in item.input:
+                    if visible:
+                        socket.show()
+                    else:
+                        socket.hide()
+
+                for socket in item.output:
+                    if visible:
+                        socket.show()
+                    else:
+                        socket.hide()
+
+    def _try_reconnect(self, scene_pos):
+        """Reconnect a partial line to a compatible free socket."""
+
+        if self.source is not None and self.target is not None:
+            return False
+
+        if self.scene() is None:
+            return False
+
+        candidate = None
+
+        for item in self.scene().items(scene_pos):
+            if isinstance(item, NodeSocket):
+                candidate = item
+                break
+
+        if candidate is None:
+            return False
+
+        stm = ['MaterialStream', 'EngStm']
+
+        # Reconnect free destination to an input socket.
+        if self.source is not None and self.target is None:
+
+            if candidate.type != 'in' or candidate.in_lines:
+                return False
+
+            if candidate.parent is self.source.parent:
+                return False
+
+            self.target = candidate
+            candidate.in_lines.append(self)
+            self.pointB = candidate.get_center()
+
+        # Reconnect free source to an output socket.
+        elif self.source is None and self.target is not None:
+
+            if candidate.type != 'op' or candidate.out_lines:
+                return False
+
+            if candidate.parent is self.target.parent:
+                return False
+
+            self.source = candidate
+            candidate.out_lines.append(self)
+            self.pointA = candidate.get_center()
+
+        else:
+            return False
+
+        # Restore logical component connections.
+        if self.source.parent.obj.type not in stm:
+            self.source.parent.obj.add_connection(
+                0, self.source.id, self.target.parent.obj
+            )
+
+        if self.target.parent.obj.type not in stm:
+            self.target.parent.obj.add_connection(
+                1, self.target.id, self.source.parent.obj
+            )
+
+        # Invalidate simulation for the affected target component.
+        target_node = self.target.parent
+
+        if getattr(target_node.obj, "type", "") not in stm:
+            target_node.simulation_valid = False
+
+        # Invalidate the previous simulation after reconnection.
+        container = getattr(self.source.parent, 'container', None)
+
+        if container and hasattr(container, 'invalidate_simulation_state'):
+            container.invalidate_simulation_state()
+
+        # Save state for Undo/Redo.
+        if container and hasattr(container, 'graphics'):
+            container.graphics.push_snapshot()
+
+        print("[DEBUG] Partial line successfully reconnected.")
+        return True
+
+    def hoverEnterEvent(self, event):
+        self._hovered = True
+        while QtWidgets.QApplication.overrideCursor() is not None:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.PointingHandCursor)
+        if self.scene() and self.scene().views():
+            self.scene().views()[0].viewport().setCursor(QtCore.Qt.PointingHandCursor)
+        self.update()
+        super(NodeLine, self).hoverEnterEvent(event)
+
+    def hoverLeaveEvent(self, event):
+        self._hovered = False
+        while QtWidgets.QApplication.overrideCursor() is not None:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        if self.scene() and self.scene().views():
+            self.scene().views()[0].viewport().unsetCursor()
+        self.update()
+        super(NodeLine, self).hoverLeaveEvent(event)
+
+    def delete_connection(self):
+        """Delete this connection line, clean sockets/model, and refresh editability."""
+        if getattr(self, "_hovered", False):
+            self._hovered = False
+            while QtWidgets.QApplication.overrideCursor() is not None:
+                QtWidgets.QApplication.restoreOverrideCursor()
+            if self.scene() and self.scene().views():
+                self.scene().views()[0].viewport().unsetCursor()
+
+        container = None
+        if self.source and getattr(self.source, "parent", None):
+            container = getattr(self.source.parent, "container", None)
+        if container is None and self.target and getattr(self.target, "parent", None):
+            container = getattr(self.target.parent, "container", None)
+
+        if container and hasattr(container, "delete"):
+            container.delete([self])
+            return
+
+        if self.source and getattr(self.source, "parent", None) and hasattr(self.source.parent.obj, "remove_connection"):
+            self.source.parent.obj.remove_connection(0, self.source.id)
+        if self.target and getattr(self.target, "parent", None) and hasattr(self.target.parent.obj, "remove_connection"):
+            self.target.parent.obj.remove_connection(1, self.target.id)
+
+        if self.source and self in getattr(self.source, "out_lines", []):
+            self.source.out_lines.remove(self)
+        if self.target and self in getattr(self.target, "in_lines", []):
+            self.target.in_lines.remove(self)
+
+        if self.scene():
+            self.scene().removeItem(self)
+
+    def contextMenuEvent(self, event):
+        if self.scene():
+            self.scene().clearSelection()
+        self.setSelected(True)
+
+        menu = QtWidgets.QMenu()
+        delete_action = menu.addAction("Delete Connection")
+        action = menu.exec_(event.screenPos())
+        if action == delete_action:
+            self.delete_connection()
+
+    def keyPressEvent(self, event):
+        if event.key() in (QtCore.Qt.Key_Delete, QtCore.Qt.Key_Backspace):
+            self.delete_connection()
+            event.accept()
+            return
+        super(NodeLine, self).keyPressEvent(event)
 
     @property
     def pointA(self):
         return self._pointA
- 
+
     @pointA.setter
     def pointA(self, point):
         self._pointA = point
         self.updatePath()
- 
+
     @property
     def pointB(self):
         return self._pointB
- 
+
     @pointB.setter
     def pointB(self, point):
         self._pointB = point
         self.updatePath()
- 
+
     @property
     def source(self):
         return self._source
- 
+
     @source.setter
     def source(self, widget):
         self._source = widget
- 
+
     @property
     def target(self):
         return self._target
- 
+
     @target.setter
     def target(self, widget):
         self._target = widget
 
+    def __delete__(self, instance):
+        del self._source  # pragma: no cover
+        del self._target  # pragma: no cover
+        del self._pointA  # pragma: no cover
+        del self._pointB  # pragma: no cover
+
     def __delete__(self,instance):
-        del self._source
-        del self._target
-        del self._pointA
-        del self._pointB
+        del self._source  # pragma: no cover
+        del self._target  # pragma: no cover
+        del self._pointA  # pragma: no cover
+        del self._pointB  # pragma: no cover
 
 class NodeSocket(QtWidgets.QGraphicsItem):
     def __init__(self, rect, parent, socketType, id):
@@ -627,6 +1050,7 @@ class NodeSocket(QtWidgets.QGraphicsItem):
             self.new_line = NodeLine(pointA, pointB ,'op')
             self.out_lines.append(self.new_line)
             self.scene().addItem(self.new_line)    
+            event.accept()
         elif self.type == 'in' and len(self.in_lines) == 0:
             rect = self.boundingRect()
             pointA = self.mapToScene(event.pos())
@@ -635,6 +1059,7 @@ class NodeSocket(QtWidgets.QGraphicsItem):
             self.new_line = NodeLine(pointA, pointB, 'in')
             self.in_lines.append(self.new_line)
             self.scene().addItem(self.new_line)
+            event.accept()
         else:
             super(NodeSocket, self).mousePressEvent(event)
 
@@ -679,7 +1104,13 @@ class NodeSocket(QtWidgets.QGraphicsItem):
         cursor = QCursor(Qt.ArrowCursor)
         QApplication.instance().setOverrideCursor(cursor)
 
-        item = self.scene().itemAt(event.scenePos().toPoint(), QtGui.QTransform())
+        item = None
+
+        # Find the actual socket under the mouse, ignoring NodeLine markers.
+        for scene_item in self.scene().items(event.scenePos()):
+            if isinstance(scene_item, NodeSocket) and scene_item is not self:
+                item = scene_item
+                break
         stm = ['MaterialStream', 'EngStm']
 
         item_type = getattr(item, 'type', None)
@@ -700,14 +1131,14 @@ class NodeSocket(QtWidgets.QGraphicsItem):
                 if getattr(self.new_line.target.parent.obj, 'type', None) not in stm:
                     self.new_line.target.parent.obj.add_connection(1, self.new_line.target.id, self.new_line.source.parent.obj)
 
-                sc = self.new_line.source.parent
-                tg = self.new_line.target.parent
-                if getattr(sc.obj, 'type', None) == 'MaterialStream':
-                    if len(getattr(sc.input[0], 'in_lines', [])) > 0:
-                        sc.obj.disableInputDataTab(sc.dock_widget)
-                if getattr(tg.obj, 'type', None) == 'MaterialStream':
-                    if len(getattr(tg.input[0], 'in_lines', [])) > 0:
-                        tg.obj.disableInputDataTab(tg.dock_widget)
+                # Invalidate simulation for the affected component.
+                target_node = self.new_line.target.parent
+
+                if getattr(target_node.obj, "type", "") not in stm:
+                    target_node.simulation_valid = False
+                if hasattr(self, "parent") and hasattr(self.parent, "container") and self.parent.container:
+                    if hasattr(self.parent.container, "update_components_editability"):
+                        self.parent.container.update_components_editability()
 
                 try:
                     self.parent.container.graphics.push_snapshot()
@@ -756,14 +1187,15 @@ class NodeSocket(QtWidgets.QGraphicsItem):
                 if getattr(self.new_line.target.parent.obj, 'type', None) not in stm:
                     self.new_line.target.parent.obj.add_connection(1, self.new_line.target.id, self.new_line.source.parent.obj)
 
-                sc = self.new_line.source.parent
-                tg = self.new_line.target.parent
-                if getattr(sc.obj, 'type', None) == 'MaterialStream':
-                    if len(getattr(sc.input[0], 'in_lines', [])) > 0:
-                        sc.obj.disableInputDataTab(sc.dock_widget)
-                if getattr(tg.obj, 'type', None) == 'MaterialStream':
-                    if len(getattr(tg.input[0], 'in_lines', [])) > 0:
-                        tg.obj.disableInputDataTab(tg.dock_widget)
+                # Invalidate simulation for the affected component.
+                target_node = self.new_line.target.parent
+
+                if getattr(target_node.obj, "type", "") not in stm:
+                    target_node.simulation_valid = False
+
+                if hasattr(self, "parent") and hasattr(self.parent, "container") and self.parent.container:
+                    if hasattr(self.parent.container, "update_components_editability"):
+                        self.parent.container.update_components_editability()
 
                 try:
                     self.parent.container.graphics.push_snapshot()
@@ -889,12 +1321,95 @@ class ResizeHandle(QtWidgets.QGraphicsItem):
         else:
             super().mouseMoveEvent(event)
 
-    def mouseReleaseEvent(self, event):
-        if self._dragging:
-            self._dragging = False
-            event.accept()
+
+    def _try_reconnect(self, scene_pos):
+        """Reconnect a partial line to a compatible free socket."""
+
+        if self.source is not None and self.target is not None:
+            return False
+
+        candidate = None
+
+        # Check all items at the drop position, topmost first.
+        for item in self.scene().items(scene_pos):
+            if isinstance(item, NodeSocket):
+                candidate = item
+                break
+
+        if candidate is None:
+            return False  # pragma: no cover
+
+        stm = ['MaterialStream', 'EngStm']
+
+        # Free destination: attached source -> compatible input socket.
+        if self.source is not None and self.target is None:
+            if candidate.type != 'in' or candidate.in_lines:
+                return False  # pragma: no cover
+
+            if candidate.parent is self.source.parent:
+                return False  # pragma: no cover
+
+            self.target = candidate
+            candidate.in_lines.append(self)
+            self.pointB = candidate.get_center()
+
+        # Free source: compatible output socket -> attached target.
+        elif self.source is None and self.target is not None:
+            if candidate.type != 'op' or candidate.out_lines:
+                return False  # pragma: no cover
+
+            if candidate.parent is self.target.parent:
+                return False  # pragma: no cover
+
+            self.source = candidate
+            candidate.out_lines.append(self)
+            self.pointA = candidate.get_center()
+
         else:
-            super().mouseReleaseEvent(event)
+            return False  # pragma: no cover
+
+        # Restore logical component connections.
+        if self.source.parent.obj.type not in stm:
+            self.source.parent.obj.add_connection(
+                0, self.source.id, self.target.parent.obj
+            )
+
+        if self.target.parent.obj.type not in stm:
+            self.target.parent.obj.add_connection(
+                1, self.target.id, self.source.parent.obj
+            )
+        # Invalidate simulation for the affected component.
+        target_node = self.target.parent
+
+        if getattr(target_node.obj, "type", "") not in stm:
+            target_node.simulation_valid = False
+
+        # Update component editability.
+        attached_node = self.source.parent
+        container = getattr(attached_node, 'container', None)
+
+        if container and hasattr(container, 'update_components_editability'):
+            container.update_components_editability()
+
+        # Save the new state for Undo/Redo.
+        if container and hasattr(container, 'graphics'):
+            container.graphics.push_snapshot()
+
+        print("[DEBUG] Partial line successfully reconnected.")
+        return True
+
+
+    def mouseReleaseEvent(self, event):
+        if self._dragging_free_endpoint:
+            self._dragging_free_endpoint = False
+
+            scene_pos = event.scenePos()
+            self._try_reconnect(scene_pos)
+
+            event.accept()
+            return
+
+        event.ignore()  # pragma: no cover
 
 
 class NodeItem(QtWidgets.QGraphicsItem):
@@ -1017,6 +1532,7 @@ class NodeItem(QtWidgets.QGraphicsItem):
 
         # ✅ Initialize sockets (ports)
         self.input, self.output = self.initialize_sockets(self.type)
+        self.dock_widget.setup_connections_tab(self)
 
         # Store original dimensions for resize support
         self._orig_pic = self.pic.copy()
@@ -1228,6 +1744,9 @@ class NodeItem(QtWidgets.QGraphicsItem):
 
         self.update()
 
+        if hasattr(self, "container") and self.container is not None and hasattr(self.container, "update_components_editability"):
+            self.container.update_components_editability()
+
     def _reposition_sockets(self):
         """Reposition sockets after a resize while keeping their relative
         positions on the component.
@@ -1291,30 +1810,37 @@ class NodeItem(QtWidgets.QGraphicsItem):
                 line.pointA = op.get_center()
 
     def mousePressEvent(self, event):
-        self._press_scene_pos = self.scenePos()
+        if event.button() == Qt.LeftButton:
+            self._press_scene_pos = QtCore.QPointF(self.scenePos())
+        else:
+            self._press_scene_pos = None
+
         super(NodeItem, self).mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):
         super(NodeItem, self).mouseReleaseEvent(event)
+
         try:
             start = getattr(self, "_press_scene_pos", None)
+
             if start is not None and self.scenePos() != start:
                 self.obj.set_pos(self.scenePos())
+
                 if self.container is not None and hasattr(self.container, "graphics"):
                     self.container.graphics.push_snapshot()
-        except Exception as e:
-            print("[DEBUG] NodeItem.mouseReleaseEvent push failed:", e)
+
+        except Exception:
+            pass
+
         finally:
             self._press_scene_pos = None
 
     def mouseMoveEvent(self, event):
+        if getattr(self, "_press_scene_pos", None) is None:
+            event.ignore()
+            return
+
         super(NodeItem, self).mouseMoveEvent(event)
-
-        # Update node position in model object (if linked)
-        self.current_pos = event.scenePos()
-        if hasattr(self, "obj") and self.obj is not None:
-            self.obj.set_pos(self.current_pos)
-
 
     def update_input_ports(self, new_count):
         """Dynamically change the number of input sockets while preserving
@@ -1466,9 +1992,6 @@ class NodeItem(QtWidgets.QGraphicsItem):
             start=1
         ):
 
-            if new_idx > len(self.input):
-                break
-
             target_socket = self.input[new_idx - 1]
             source_socket = connection["source_socket"]
 
@@ -1541,11 +2064,17 @@ class NodeItem(QtWidgets.QGraphicsItem):
 
         self.update()
 
+        if hasattr(self, "container") and self.container is not None:
+            if hasattr(self.container, "update_components_editability"):
+                self.container.update_components_editability()
+
+            if hasattr(self.container, "refresh_all_connections"):
+                self.container.refresh_all_connections()
+
         print(
             f"[DEBUG] update_input_ports complete: "
             f"{old_count} -> {new_count}"
         )
-
 
     def update_output_ports(self, new_count):
 
@@ -1850,6 +2379,9 @@ class NodeItem(QtWidgets.QGraphicsItem):
 
         self.update()
 
+        if hasattr(self, "container") and self.container is not None and hasattr(self.container, "update_components_editability"):
+            self.container.update_components_editability()
+
         print(
             f"[DEBUG] update_output_ports complete: "
             f"{old_count} -> {new_count}"
@@ -1859,15 +2391,23 @@ class NodeItem(QtWidgets.QGraphicsItem):
 
     def mouseDoubleClickEvent(self, event):
 
-        self.graphicsView.horizontalScrollBarVal = self.graphicsView.horizontalScrollBar().value()
+        self.graphicsView.horizontalScrollBarVal = (
+            self.graphicsView.horizontalScrollBar().value()
+        )
         self.graphicsView.setInteractive(False)
-        # Purge any destroyed widgets from the stack before accessing
+
         import sip
+
         while stack and sip.isdeleted(stack[-1]):
             stack.pop()
+
         if len(stack):
             stack[-1].hide()
+
         self.dock_widget.show()
+        self.dock_widget.raise_()
+
+
         stack.append(self.dock_widget)
         self.graphicsView.setInteractive(True)
 
@@ -1918,30 +2458,129 @@ class NodeItem(QtWidgets.QGraphicsItem):
             rect = self.container.graphicsView.sceneRect()
             width = self.boundingRect().width()
             height = self.boundingRect().height()
+
             eWH1 = QPointF(newPos.x() + width, newPos.y() + height)
             eWH2 = QPointF(newPos.x() - width, newPos.y() - height)
+
             if not rect.__contains__(eWH1) or not rect.__contains__(eWH2):
                 newPos.setX(min(rect.right() - width - 40, max(newPos.x(), rect.left())))
                 newPos.setY(min(rect.bottom() - height - 35, max(newPos.y(), rect.top())))
-                self.obj.set_pos(newPos)
+
             return super(NodeItem, self).itemChange(change, newPos)
 
         if change == self.ItemPositionHasChanged and self.scene():
+            if hasattr(self, "obj") and self.obj is not None:
+                self.obj.set_pos(self.scenePos())
+
             self._update_connected_lines()
 
         return super(NodeItem, self).itemChange(change, value)
 
+    
+    def _reroute_material_stream(self, direction):
+        """Disconnect one side of a Material Stream connection without deleting its line."""
+
+        if self.type != "MaterialStream":
+            return
+
+        if direction == "destination":
+            if not self.output or not self.output[0].out_lines:
+                return
+
+            line = self.output[0].out_lines[0]
+            old_target = line.target
+            old_source = line.source
+
+            if old_target is None or old_source is None:
+                return
+
+            # Keep the free endpoint at the old destination position.
+            free_point = old_target.get_center() + QtCore.QPointF(-30, 0)
+
+            if line in old_target.in_lines:
+                old_target.in_lines.remove(line)
+
+            # Remove the old logical connection.
+            # The source side is this stream itself, which keeps no connection map.
+            if old_target.parent.obj.type not in ["MaterialStream", "EngStm"]:
+                old_target.parent.obj.remove_connection(1, old_target.id)
+
+            line.target = None
+            line.pointB = free_point
+
+        elif direction == "source":
+            if not self.input or not self.input[0].in_lines:
+                return
+
+            line = self.input[0].in_lines[0]
+            old_source = line.source
+            old_target = line.target
+
+            if old_source is None or old_target is None:
+                return
+
+            # Keep the free endpoint at the old source position.
+            free_point = old_source.get_center() + QtCore.QPointF(30, 0)
+
+            if line in old_source.out_lines:
+                old_source.out_lines.remove(line)
+
+            # Remove the old logical connection.
+            # The target side is this stream itself, which keeps no connection map.
+            if old_source.parent.obj.type not in ["MaterialStream", "EngStm"]:
+                old_source.parent.obj.remove_connection(0, old_source.id)
+
+            line.source = None
+            line.pointA = free_point
+
+        if self.container and hasattr(self.container, "invalidate_simulation_state"):
+            self.container.invalidate_simulation_state()
+            self.container.refresh_all_connections()
+
+       # Save the rerouted state for Undo/Redo.
+        if self.container and hasattr(self.container, "graphics"):
+            self.container.graphics.push_snapshot()
+
+        print(f"[DEBUG] Material Stream {direction} disconnected.")
+
+
     def contextMenuEvent(self, event):
         menu = QMenu()
+
+        reroute_destination_action = None
+        reroute_source_action = None
+
+        if self.type == "MaterialStream":
+            reroute_destination_action = menu.addAction("Reroute Destination")
+            reroute_source_action = menu.addAction("Reroute Source")
+
+            # Show an action as disabled when that side is not connected.
+            reroute_destination_action.setEnabled(
+                bool(self.output and self.output[0].out_lines)
+            )
+            reroute_source_action.setEnabled(
+                bool(self.input and self.input[0].in_lines)
+            )
+
+            menu.addSeparator()
+
         delete_action = menu.addAction("Delete")
         action = menu.exec_(event.screenPos())
-        if action == delete_action:
+
+        if action == reroute_destination_action:
+            self._reroute_material_stream("destination")
+
+        elif action == reroute_source_action:
+            self._reroute_material_stream("source")
+
+        elif action == delete_action:
             if hasattr(self, "container") and self.container:
                 self.container.delete([self])
             else:
                 main_window = findMainWindow(self)
                 if main_window and hasattr(main_window, "container"):
                     main_window.container.delete([self])
+
         
 def findMainWindow(self):
     '''

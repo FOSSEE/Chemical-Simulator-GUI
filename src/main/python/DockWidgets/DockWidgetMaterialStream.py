@@ -10,10 +10,38 @@ from PyQt5.QtGui import *
 from PyQt5.uic import loadUiType
 from python.utils.ComponentSelector import *
 from python.utils.Graphics import *
-
+from python.utils.NumberFormatting import format_result
 from python.DockWidgets.DockWidget import BaseDockWidget
 
 ui_dialog,_ = loadUiType(parentPath+'/ui/DockWidgets/DockWidgetMaterialStream.ui')
+
+class AmountsHeaderResizeFilter(QObject):
+    def __init__(self, header, parent=None):
+        super().__init__(parent)
+        self.header = header
+
+    def eventFilter(self, watched, event):
+        if (
+            event.type() == QEvent.MouseButtonPress
+            and event.button() == Qt.LeftButton
+        ):
+            x = event.pos().x()
+
+            # Check whether the user clicked a column divider.
+            for column in range(self.header.count() - 1):
+                boundary = (
+                    self.header.sectionViewportPosition(column)
+                    + self.header.sectionSize(column)
+                )
+
+                if abs(x - boundary) <= 5:
+                    # Enable manual resizing for all columns.
+                    self.header.setSectionResizeMode(
+                        QHeaderView.Interactive
+                    )
+                    break
+
+        return False
 
 class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
 
@@ -134,8 +162,6 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
 
     def showEvent(self, event):
         super().showEvent(event)
-        if not self._has_autosized:
-            QTimer.singleShot(0, self._autosize)
 
     def _autosize(self):
         if self._has_autosized:
@@ -305,13 +331,49 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
             print(f"[UI] Submit failed for {self.name}: {e}")
             print(e)
 
-    def update_input_values(self):
-        self.init()
-
     @staticmethod
     def show_result(ms_lst):
         for i in ms_lst:
             i.results_category(i.name)
+
+    def _sync_phase_table_column_widths(self):
+        tables = [
+            self.mTableWidget,
+            self.lTableWidget,
+            self.vTableWidget
+        ]
+
+        column_count = max(table.columnCount() for table in tables)
+
+        for table in tables:
+            header = table.horizontalHeader()
+            header.setSectionResizeMode(QHeaderView.Interactive)
+            header.setStretchLastSection(False)
+
+        for column in range(column_count):
+            width = max(
+                table.columnWidth(column)
+                for table in tables
+                if column < table.columnCount()
+            )
+
+            for table in tables:
+                if column < table.columnCount():
+                    table.setColumnWidth(column, width)
+
+    @staticmethod
+    def _enable_column_resize_for_table(table):
+        header = table.horizontalHeader()
+
+        # Initially fit all columns to the available table width.
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(QHeaderView.Stretch)
+
+        # Enable manual resizing when the user drags a column divider.
+        if not hasattr(table, '_amounts_header_resize_filter'):
+            resize_filter = AmountsHeaderResizeFilter(header, table)
+            table._amounts_header_resize_filter = resize_filter
+            header.viewport().installEventFilter(resize_filter)
 
     def clear_results(self):
         # Clear amounts tables
@@ -335,9 +397,7 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
             obj = self.container.fetch_object(name)
 
             def _safe_result(val):
-                if val.replace('.','',1).replace('-','',1).replace('e','',1).replace('+','',1).isdigit():
-                    return str(round(float(val), 4))
-                return val
+                return format_result(val)
 
 
             d = {"Mole Fraction":"x_pc", "Mass Fraction":"xm_pc", "Mole Flow":"F_pc", "Mass Flow":"Fm_pc"}
@@ -378,7 +438,7 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
                     compound_no = int(k[k.index(',') + 1]) - 1  # compound from python list
 
                     self._amounts_data[ms_lst[j]][phase_no].append(
-                        (compound_selected[compound_no], _safe_result(resultval), unit_str)
+                        (compound_selected[compound_no], resultval, unit_str)
                     )
 
                     if phase_no == 3 and (compound_no + 1) == len(compound_selected):
@@ -420,7 +480,6 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
                             self.mTableWidget.setItem(mrowPosition , 0, QTableWidgetItem(obj.variables[val.split('.')[1]]['name']))
                             self.mTableWidget.setItem(mrowPosition , 1, QTableWidgetItem(_safe_result(resultval)))
                             self.mTableWidget.setItem(mrowPosition , 2, QTableWidgetItem(obj.variables[val.split('.')[1]]['unit']))
-                            self.mTableWidget.resizeColumnsToContents() 
                                                  
                         if '2' in val.split('.')[1]:       
                             lrowPosition = self.lTableWidget.rowCount()
@@ -428,30 +487,25 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
                             self.lTableWidget.setItem(lrowPosition , 0, QTableWidgetItem(obj.variables[val.split('.')[1]]['name']))
                             self.lTableWidget.setItem(lrowPosition , 1, QTableWidgetItem(_safe_result(resultval)))
                             self.lTableWidget.setItem(lrowPosition , 2, QTableWidgetItem(obj.variables[val.split('.')[1]]['unit']))
-                            self.lTableWidget.resizeColumnsToContents()                
-                            header = self.lTableWidget.horizontalHeader()
-                            header.setSectionResizeMode(0, QHeaderView.Stretch)
-                            header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-                            header.setSectionResizeMode(2, QHeaderView.ResizeToContents)         
+
                         if '3' in val.split('.')[1]:   
                             vrowPosition = self.vTableWidget.rowCount()
                             self.vTableWidget.insertRow(vrowPosition)
                             self.vTableWidget.setItem(vrowPosition , 0, QTableWidgetItem(obj.variables[val.split('.')[1]]['name']))
                             self.vTableWidget.setItem(vrowPosition , 1, QTableWidgetItem(_safe_result(resultval)))
                             self.vTableWidget.setItem(vrowPosition , 2, QTableWidgetItem(obj.variables[val.split('.')[1]]['unit']))
-                            self.vTableWidget.resizeColumnsToContents()         
-                            header = self.vTableWidget.horizontalHeader()
-                            header.setSectionResizeMode(0, QHeaderView.Stretch)
-                            header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-                            header.setSectionResizeMode(2, QHeaderView.ResizeToContents)                       
+
                     if not '[' in val:
                         #print(obj.variables[val.split('.')[1]]['name'])
                         mrowPosition = self.mTableWidget.rowCount()
                         self.mTableWidget.insertRow(mrowPosition)
                         self.mTableWidget.setItem(mrowPosition , 0, QTableWidgetItem(obj.variables[val.split('.')[1]]['name']))
-                        self.mTableWidget.setItem(mrowPosition , 1, QTableWidgetItem(str(round(float(resultval),4)) if resultval.replace('.','',1).replace('-','',1).replace('e','',1).replace('+','',1).isdigit() else resultval))
+                        self.mTableWidget.setItem(
+                            mrowPosition,
+                            1,
+                            QTableWidgetItem(format_result(resultval))
+                        )
                         self.mTableWidget.setItem(mrowPosition , 2, QTableWidgetItem(obj.variables[val.split('.')[1]]['unit']))
-                        self.mTableWidget.resizeColumnsToContents() 
 
                 # Vapor Pressure (Pvap_c) — per-compound
                 for i in result[0]:
@@ -467,13 +521,8 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
                             self.mTableWidget.setItem(mrowPosition, 0, QTableWidgetItem(obj.variables[var_key]['name']))
                             self.mTableWidget.setItem(mrowPosition, 1, QTableWidgetItem(_safe_result(resultval)))
                             self.mTableWidget.setItem(mrowPosition, 2, QTableWidgetItem(obj.variables[var_key]['unit']))
-                self.mTableWidget.resizeColumnsToContents()
-                header = self.mTableWidget.horizontalHeader()
-                header.setSectionResizeMode(0, QHeaderView.Stretch)
-                header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-                header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
 
-
+                self._sync_phase_table_column_widths()
 
             # updating the input data from fetched results from simulation
             #print(self.comboBox.currentText())
@@ -581,13 +630,9 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
             row_pos = table.rowCount()
             table.insertRow(row_pos)
             table.setItem(row_pos, 0, QTableWidgetItem(str(compound)))
-            table.setItem(row_pos, 1, QTableWidgetItem(str(value)))
+            table.setItem(row_pos, 1, QTableWidgetItem(format_result(value)))
+
             if show_unit:
                 table.setItem(row_pos, 2, QTableWidgetItem(str(unit)))
 
-        table.resizeColumnsToContents()
-        header = table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.Stretch)
-        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        if show_unit:
-            header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        DockWidgetMaterialStream._enable_column_resize_for_table(table)
