@@ -184,19 +184,17 @@ def test_phase_tables_have_interactive_columns_and_synchronized_widths(stream_fi
         [170, 140, 110]
     ]
 
-    applied_widths = []
+    min_width = max(table.horizontalHeader().minimumSectionSize() for table in tables)
     for table, column_widths in zip(tables, widths):
         table.setColumnCount(3)
 
         for column, width in enumerate(column_widths):
             table.setColumnWidth(column, width)
 
-        applied_widths.append([table.columnWidth(column) for column in range(3)])
-
     widget._sync_phase_table_column_widths()
 
     expected_widths = [
-        max(applied_widths[0][column], applied_widths[1][column], applied_widths[2][column])
+        max(min_width, widths[0][column], widths[1][column], widths[2][column])
         for column in range(3)
     ]
 
