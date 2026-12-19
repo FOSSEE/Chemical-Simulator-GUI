@@ -65,22 +65,38 @@ class DragButtonFilter(QObject):
                     return True
         return False
 
+COMPONENT_CLASSES = {
+    "MaterialStream": MaterialStream,
+    "Mixer": Mixer,
+    "Splitter": Splitter,
+    "Heater": Heater,
+    "Cooler": Cooler,
+    "Flash": Flash,
+    "Valve": Valve,
+    "CentrifugalPump": CentrifugalPump,
+    "CompoundSeparator": CompoundSeparator,
+    "DistillationColumn": DistillationColumn,
+    "ShortcutColumn": ShortcutColumn,
+    "AdiabaticCompressor": AdiabaticCompressor,
+    "AdiabaticExpander": AdiabaticExpander,
+}
+
+
 class DropFilter(QObject):
     def __init__(self, parent, main_app):
         super().__init__(parent)
         self.main_app = main_app
 
     def eventFilter(self, obj, event):
-        if event.type() == QEvent.DragEnter:
-            if event.mimeData().hasText():
-                event.acceptProposedAction()
-                return True
-        elif event.type() == QEvent.DragMove:
-            if event.mimeData().hasText():
+        if event.type() in (QEvent.DragEnter, QEvent.DragMove):
+            mime = event.mimeData()
+            if mime.hasText() and mime.text() in COMPONENT_CLASSES:
                 event.acceptProposedAction()
                 return True
         elif event.type() == QEvent.Drop:
             component_type = event.mimeData().text()
+            if component_type not in COMPONENT_CLASSES:
+                return False
             # map from viewport coordinates to scene coordinates
             pos = self.main_app.graphicsView.mapToScene(event.pos())
             self.main_app.component(component_type, pos=pos)
@@ -773,7 +789,11 @@ class MainApp(QMainWindow,ui):
                 compounds = self.comp.get_compounds() if hasattr(self.comp, 'get_compounds') else compound_selected
                 obj = MaterialStream(compound_names=compounds)
             else:
-                obj = eval(self.type)()
+                cls = COMPONENT_CLASSES.get(self.type)
+                if cls is None:
+                    print(f"[SECURITY] Rejected unknown component type: {self.type!r}")
+                    return
+                obj = cls()
             print(f"[DEBUG] Created object: {obj} ({type(obj)})")
         except Exception as e:
             print("[DEBUG] Error creating object:", e)
