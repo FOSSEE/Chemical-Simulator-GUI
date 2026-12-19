@@ -228,6 +228,43 @@ class TestUndoManager(unittest.TestCase):
 
         self.assertEqual(undo_manager.stack_size("Undo"), 1)
         self.assertEqual(undo_manager.get_last_list("Undo"), "good")
+        self.assertEqual(os.listdir(self.undo_path), ["Undo.pkl"])
+
+    def test_safe_load_blocks_arbitrary_code_execution(self):
+        import io
+
+        class Exploit:
+            def __reduce__(self):
+                return (os.system, ("echo pwned",))
+
+        payload = pickle.dumps([Exploit()])
+        with patch("os.system") as mock_system:
+            with self.assertRaises(pickle.UnpicklingError):
+                undo_manager.safe_load(io.BytesIO(payload))
+        mock_system.assert_not_called()
+
+    def test_load_stack_rejects_malicious_pickle(self):
+        os.makedirs(self.undo_path)
+
+        class Exploit:
+            def __reduce__(self):
+                return (os.system, ("echo pwned",))
+
+        with open(self._stack_file("Undo"), "wb") as f:
+            pickle.dump([Exploit()], f)
+
+        with patch("os.system") as mock_system:
+            self.assertEqual(undo_manager.stack_size("Undo"), 0)
+        mock_system.assert_not_called()
+
+    def test_invalid_stack_names_rejected(self):
+        for bad_name in ("../evil", "sub/dir", "sub\\dir", "/etc/passwd", ""):
+            with self.assertRaises(ValueError):
+                undo_manager.push(bad_name, "x")
+            with self.assertRaises(ValueError):
+                undo_manager.pop(bad_name)
+            with self.assertRaises(ValueError):
+                undo_manager.clean_file(bad_name)
 
 
 if __name__ == "__main__":
