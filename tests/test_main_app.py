@@ -113,6 +113,14 @@ class TestMainApp(unittest.TestCase):
         self.assertEqual(len(self.main_app.container.unit_operations), initial_count + 1)
         self.assertEqual(self.main_app.container.unit_operations[-1].type, "Mixer")
 
+    def test_component_rejects_arbitrary_expression(self):
+        """Verify non-allowlisted component names are rejected without eval."""
+        initial_count = len(self.main_app.container.unit_operations)
+        with patch("os.system") as mock_system:
+            self.main_app.component("__import__('os').system('echo pwned')")
+        mock_system.assert_not_called()
+        self.assertEqual(len(self.main_app.container.unit_operations), initial_count)
+
     @patch('mainApp.QMessageBox.exec_')
     def test_help_dialog(self, mock_msg_exec):
         """Verify help dialog execution."""
@@ -178,8 +186,21 @@ class TestDragAndDropFilters(unittest.TestCase):
         for event_type in (QEvent.DragEnter, QEvent.DragMove):
             event = fake_event(event_type)
             event.mimeData.return_value.hasText.return_value = True
+            event.mimeData.return_value.text.return_value = "Mixer"
             self.assertTrue(drop_filter.eventFilter(None, event))
             event.acceptProposedAction.assert_called_once()
+
+    def test_drop_filter_rejects_unknown_or_malicious_text(self):
+        main_app = MagicMock()
+        drop_filter = DropFilter(None, main_app)
+        payload = "__import__('os').system('echo pwned')"
+        for event_type in (QEvent.DragEnter, QEvent.DragMove, QEvent.Drop):
+            event = fake_event(event_type, pos=QPoint(10, 20))
+            event.mimeData.return_value.hasText.return_value = True
+            event.mimeData.return_value.text.return_value = payload
+            self.assertFalse(drop_filter.eventFilter(None, event))
+            event.acceptProposedAction.assert_not_called()
+        main_app.component.assert_not_called()
 
     def test_drop_filter_ignores_non_text_drags(self):
         drop_filter = DropFilter(None, MagicMock())
