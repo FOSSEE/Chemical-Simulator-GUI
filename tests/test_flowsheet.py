@@ -110,11 +110,18 @@ class TestFlowsheetHelperMethods(unittest.TestCase):
         decoded = self.flowsheet._decode_process_output(bad_obj)
         self.assertEqual(decoded, "fallback_string")
 
-    def test_init_creates_sim_dir_path_if_missing(self):
-        with patch("os.path.exists", return_value=False):
-            with patch("os.makedirs") as mock_makedirs:
-                fs = Flowsheet()
-                mock_makedirs.assert_called_once()
+    def test_generated_files_go_to_temp_work_folder_not_library(self):
+        fs = Flowsheet()
+        self.assertTrue(os.path.isdir(fs.sim_dir_path))
+        self.assertTrue(os.path.abspath(fs.sim_dir_path).startswith(os.path.abspath(tempfile.gettempdir())))
+        self.assertFalse(os.path.abspath(fs.sim_dir_path).startswith(fs.lib_dir))
+        self.assertEqual(os.path.dirname(fs.Flomo_path), fs.sim_dir_path)
+
+    def test_library_package_is_referenced_by_absolute_forward_slash_path(self):
+        fs = Flowsheet()
+        self.assertTrue(os.path.isfile(fs.package_mo))
+        self.assertNotIn("\\", fs.package_mo)
+        self.assertTrue(fs.package_mo.endswith("Simulator/Simulator/package.mo"))
 
     def test_get_omc_path_windows_candidates(self):
         with patch("platform.system", return_value="Windows"):
@@ -226,7 +233,7 @@ class TestFlowsheetSimulationLifecycle(unittest.TestCase):
         with open(self.flowsheet.eqn_mos_path, 'r') as f:
             mos_content = f.read()
         self.assertIn("loadModel(Modelica);", mos_content)
-        self.assertIn('loadFile("package.mo");', mos_content)
+        self.assertIn(f'loadFile("{self.flowsheet.package_mo}");', mos_content)
         self.assertIn('loadFile("Flowsheet.mo");', mos_content)
         self.assertIn("simulate(Simulator.Flowsheet.FlowsheetSimulation", mos_content)
 
@@ -281,31 +288,17 @@ class TestFlowsheetSimulationLifecycle(unittest.TestCase):
         self.flowsheet.ext_data()
         self.assertEqual(stream.variables["T"]["value"], "0")
 
-    def test_simulate_eqn_package_order_and_stray_cleanup(self):
-        """Verify simulate_EQN updates package.order and removes stray .mo files."""
-        # Create package.order missing Flowsheet
-        order_path = os.path.join(self.temp_dir, 'package.order')
-        with open(order_path, 'w') as f:
-            f.write("SomeExistingModel\n")
-
-        # Create stray .mo file
-        stray_path = os.path.join(self.temp_dir, 'stray_model.mo')
-        with open(stray_path, 'w') as f:
-            f.write("model stray_model end stray_model;")
-
-        self.assertTrue(os.path.exists(stray_path))
+    def test_simulate_eqn_leaves_library_folder_untouched(self):
+        """Generated files no longer go into the Modelica library, so it is never edited."""
+        before = {name: os.path.getmtime(os.path.join(self.flowsheet.lib_dir, name))
+                  for name in os.listdir(self.flowsheet.lib_dir)}
 
         with patch.object(self.flowsheet, "send_for_simulation_Eqn"):
             self.flowsheet.simulate_EQN(msg=[])
 
-        # Verify Flowsheet was appended to package.order
-        with open(order_path, 'r') as f:
-            order_content = f.read()
-        self.assertIn("Flowsheet", order_content)
-        self.assertIn("SomeExistingModel", order_content)
-
-        # Verify stray .mo file was removed
-        self.assertFalse(os.path.exists(stray_path))
+        after = {name: os.path.getmtime(os.path.join(self.flowsheet.lib_dir, name))
+                 for name in os.listdir(self.flowsheet.lib_dir)}
+        self.assertEqual(before, after)
 
     def test_send_for_simulation_eqn_success(self):
         """Verify send_for_simulation_Eqn runs process and loads CSV results."""

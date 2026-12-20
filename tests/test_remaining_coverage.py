@@ -208,7 +208,9 @@ class SplitterErrorPathTest(CanvasTestCase):
         printed.assert_any_call(f"[UI] Submit failed for {self.dock.name}: model error")
         trace.assert_called_once()
         self.assertTrue(self.dock.isVisible())  # window stays open so the user can fix it
-        self.warning.assert_not_called()
+        # The user is told why Submit failed, not just the console
+        self.warning.assert_called_once()
+        self.assertIn("model error", self.warning.call_args.args[2])
 
     def test_autosize_runs_only_once(self):
         self.dock._has_autosized = True

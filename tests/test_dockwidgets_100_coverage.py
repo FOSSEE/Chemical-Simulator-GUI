@@ -47,6 +47,10 @@ class TestDockWidgets100Coverage(unittest.TestCase):
     def setUp(self):
         self._mb_patch = patch("PyQt5.QtWidgets.QMessageBox.about")
         self._mb_patch.start()
+        # Submit errors now open a warning box; a real modal box would crash a headless run
+        warn_patch = patch("PyQt5.QtWidgets.QMessageBox.warning")
+        warn_patch.start()
+        self.addCleanup(warn_patch.stop)
         compound_selected.clear()
         compound_selected.extend(["Water(chemsep)", "Ethanol(chemsep)"])
         self.tb = QtWidgets.QTextBrowser()

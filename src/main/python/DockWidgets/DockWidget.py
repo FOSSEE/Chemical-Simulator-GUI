@@ -53,6 +53,51 @@ class BaseDockWidget(QDockWidget):
         """Standard error popup for missing or invalid data."""
         QMessageBox.about(self, 'Important', "Please fill all fields with data")
 
+    def show_submit_error(self, error):
+        """Tell the user why Submit failed instead of only printing it to the console."""
+        print(f"[UI] Submit failed for {getattr(self, 'name', '')}: {error}")
+        QMessageBox.warning(self, "Invalid Input",
+                            f"Could not apply the values for {getattr(self, 'name', 'this component')}.\n\n"
+                            f"Please check that every field holds a valid number.\n\nDetails: {error}")
+
+    def _numeric_fields(self):
+        """Every value box in the window: all line edits except the name box and combo-box editors."""
+        return [w for w in self.findChildren(QLineEdit)
+                if w is not getattr(self, 'le_name', None)
+                and not isinstance(w.parent(), (QComboBox, QAbstractSpinBox))]
+
+    def _apply_numeric_validators(self):
+        for field in self._numeric_fields():
+            if field.validator() is None:
+                validator = QDoubleValidator(field)
+                validator.setNotation(QDoubleValidator.ScientificNotation)
+                validator.setLocale(QLocale.c())  # accept '.' as decimal point on every system locale
+                field.setValidator(validator)
+                field.textEdited.connect(lambda _text, f=field: f.setStyleSheet(""))
+
+    def inputs_valid(self):
+        """Highlight the first value box holding text that is not a number. Empty boxes are left to param()."""
+        for field in self._numeric_fields():
+            validator = field.validator()
+            text = field.text().strip()
+            if (text and field.isEnabled() and isinstance(validator, QDoubleValidator)
+                    and validator.validate(text, 0)[0] != QValidator.Acceptable):
+                field.setStyleSheet("border: 1px solid red;")
+                field.setFocus()
+                QMessageBox.warning(self, "Invalid Input",
+                                    f"'{text}' is not a valid number.\nPlease correct the highlighted field.")
+                return False
+        return True
+
+    def mark_project_modified(self):
+        """Flag the main window as having unsaved changes after a successful Submit."""
+        try:
+            window = self.container.graphicsView.window()
+            if hasattr(window, "mark_modified"):
+                window.mark_modified()
+        except Exception:
+            pass
+
     def closeEvent(self, event):
         """Standard close event that resets horizontal scrollbar on closing."""
         try:
@@ -73,6 +118,7 @@ class BaseDockWidget(QDockWidget):
             self.le_name.setText(curr_name)
 
         self.refresh_connections()
+        self._apply_numeric_validators()
 
         QTimer.singleShot(0, self._autosize)
 
@@ -832,6 +878,9 @@ class DockWidget(BaseDockWidget,ui_dialog):
                 self.formLayout.addRow(lay)
                 self.input_dict[i] = l
 
+            # Fields are rebuilt on every mode change, so give the new ones validators too
+            self._apply_numeric_validators()
+
         except Exception as e:
             print(f"[UI] Submit failed for {self.name}: {e}")
             print(e)
@@ -842,6 +891,8 @@ class DockWidget(BaseDockWidget,ui_dialog):
             if hasattr(self, 'check_and_rename_if_needed'):
                 if not self.check_and_rename_if_needed():
                     return
+            if not self.inputs_valid():
+                return
             self.dict = {}
             #print("param.input_dict ", self.input_dict)
             for i in self.input_dict:
@@ -859,6 +910,7 @@ class DockWidget(BaseDockWidget,ui_dialog):
 
             #print("param ", self.dict)
             self.obj.param_setter(self.dict)
+            self.mark_project_modified()
             print(f"[UI] Submit successful for {self.name}")
 
             for i in self.container.graphics.graphicsView.items():
@@ -877,8 +929,7 @@ class DockWidget(BaseDockWidget,ui_dialog):
             self.hide()
 
         except Exception as e:
-            print(f"[UI] Submit failed for {self.name}: {e}")
-            print(e)
+            self.show_submit_error(e)
 
     # moved the function to BaseDockWidget class
     # result data tab

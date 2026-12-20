@@ -125,25 +125,16 @@ class TestCoreAndUtils100Coverage(unittest.TestCase):
             self.assertIsNone(mod._dock_widget_lst)
             self.assertIsNone(mod._node_lst)
 
-        # 2. __main__ guard lines 414-420 (non-admin, admin, and non-Windows)
+        # 2. __main__ guard: starts the app directly on every platform (no admin relaunch)
         real_desktop = QtWidgets.QApplication.desktop()
         mock_qapp = MagicMock()
         mock_qapp.exec_.return_value = 0
         mock_qapp.desktop.return_value = real_desktop
-        fake_pyuac = MagicMock()
-        fake_pyuac.isUserAdmin.return_value = False
-        for is_admin, plat in [(False, "Windows"), (True, "Windows"), (True, "Linux")]:
-            fake_pyuac.isUserAdmin.return_value = is_admin
-            with patch.dict(sys.modules, {"pyuac": fake_pyuac}), \
-                 patch("platform.system", return_value=plat), \
-                 patch("PyQt5.QtWidgets.QApplication", return_value=mock_qapp) as mock_qapp_cls:
-                mock_qapp_cls.desktop.return_value = real_desktop
-                if not is_admin and plat == "Windows":
-                    runpy.run_path(lp_path, run_name="__main__")
-                    fake_pyuac.runAsAdmin.assert_called_once()
-                else:
-                    with self.assertRaises(SystemExit):
-                        runpy.run_path(lp_path, run_name="__main__")
+        with patch("PyQt5.QtWidgets.QApplication", return_value=mock_qapp) as mock_qapp_cls:
+            mock_qapp_cls.desktop.return_value = real_desktop
+            with self.assertRaises(SystemExit):
+                runpy.run_path(lp_path, run_name="__main__")
+        mock_qapp.exec_.assert_called_once()
 
 
 if __name__ == "__main__":

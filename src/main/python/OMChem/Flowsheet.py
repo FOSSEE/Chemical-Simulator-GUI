@@ -3,6 +3,7 @@ import platform
 import csv
 from subprocess import Popen, PIPE
 import pandas as pd
+from python.utils.work_dir import get_work_dir
 
 # ===============================
 # Helper: Normalize compound name
@@ -72,14 +73,15 @@ class Flowsheet():
         # Base directory: src/main/python/OMChem (depends on where this file is)
         self.root_dir = os.path.dirname(os.path.realpath(__file__))
 
-        # ✅ First define sim_dir_path (inner Simulator folder)
-        self.sim_dir_path = os.path.abspath(
+        # The Modelica library stays read-only in the app folder (src/main/Simulator/Simulator)
+        self.lib_dir = os.path.abspath(
             os.path.join(self.root_dir, '..', '..', 'Simulator', 'Simulator')
         )
+        # OMC needs forward slashes inside .mos scripts, even on Windows
+        self.package_mo = os.path.join(self.lib_dir, 'package.mo').replace('\\', '/')
 
-        # ✅ Ensure folder exists
-        if not os.path.exists(self.sim_dir_path):
-            os.makedirs(self.sim_dir_path)
+        # Generated files go to a per-user temp folder, so no admin rights are needed
+        self.sim_dir_path = get_work_dir('simulation')
 
         # Paths for generated files
         self.Flomo_path = os.path.join(self.sim_dir_path, 'Flowsheet.mo')
@@ -411,37 +413,13 @@ class Flowsheet():
         # --- Generate the simulation .mos file ---
         with open(self.eqn_mos_path, 'w') as mosFile:
             mosFile.write('loadModel(Modelica);\n')
-            mosFile.write('loadFile("package.mo");\n')
+            mosFile.write(f'loadFile("{self.package_mo}");\n')
             mosFile.write('loadFile("Flowsheet.mo");\n')
             mosFile.write(f'simulate(Simulator.{package_name}.{package_name}Simulation, outputFormat="csv", stopTime=1.0, numberOfIntervals=1);\n')
             mosFile.write('getErrorString();\n')
 
-        # --- Ensure Flowsheet is listed in package.order ---
-        # OMC v1.26.3+ (Modelica 4.x) requires all .mo files in a package
-        # directory to be listed in package.order, otherwise the entire
-        # package fails to load.
-        order_path = os.path.join(self.sim_dir_path, 'package.order')
-        if os.path.exists(order_path):
-            with open(order_path, 'r') as f:
-                order_lines = [line.strip() for line in f if line.strip()]
-            if 'Flowsheet' not in order_lines:
-                order_lines.append('Flowsheet')
-                with open(order_path, 'w') as f:
-                    f.write('\n'.join(order_lines) + '\n')
-
-        # --- Clean up stray .mo files from previous runs ---
-        # Files not part of the Simulator library but left in the package
-        # directory will cause OMC to reject the entire package.
-        known_library_entries = set(order_lines) if os.path.exists(order_path) else set()
-        known_library_entries.update(['package.mo', 'package.order',
-                                      'Flowsheet.mo', 'simulateEQN.mos', 'simulateSM.mos'])
-        for stray in os.listdir(self.sim_dir_path):
-            stray_path = os.path.join(self.sim_dir_path, stray)
-            if (os.path.isfile(stray_path)
-                    and stray.endswith('.mo')
-                    and stray not in known_library_entries
-                    and stray.replace('.mo', '') not in known_library_entries):
-                os.remove(stray_path)
+        # Flowsheet.mo is written to the work folder and loaded by explicit path,
+        # so the library's package.order and folder contents no longer need upkeep.
 
         # --- Run simulation ---
         self.send_for_simulation_Eqn(msg)
@@ -558,7 +536,7 @@ class Flowsheet():
             unitmosfile = os.path.join(self.sim_dir_path, f"{model_name}.mos")
             with open(unitmosfile, 'w', encoding='utf-8') as mosFile:
                 mosFile.write('loadModel(Modelica);\n')
-                mosFile.write('loadFile("package.mo");\n')
+                mosFile.write(f'loadFile("{self.package_mo}");\n')
                 mosFile.write(f'loadFile("{model_name}.mo");\n')
                 mosFile.write(f'simulate(Simulator.{model_name}, outputFormat="csv", stopTime=1.0, numberOfIntervals=1);\n')
                 mosFile.write('getErrorString();\n')

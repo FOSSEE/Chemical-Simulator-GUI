@@ -244,6 +244,8 @@ class MainApp(QMainWindow,ui):
         if initial_snapshot is not None:
             push('Undo', initial_snapshot)
         self._update_undo_redo_actions()
+        self.last_saved_project = None
+        self._set_project_title('Untitled')
 
     def _build_component_selector(self):
         """Rebuild the Component Selector dock with collapse/expand toggle."""
@@ -528,6 +530,10 @@ class MainApp(QMainWindow,ui):
         self.actionRedo.setShortcut('Ctrl+Y')
         self.actionSave.triggered.connect(self.save)
         self.actionSave.setShortcut('Ctrl+S')
+        self.actionSaveAs = QAction("Save As...", self)
+        self.actionSaveAs.setShortcut('Ctrl+Shift+S')
+        self.actionSaveAs.triggered.connect(self.save_as)
+        self.menuFile.insertAction(self.actionOpen, self.actionSaveAs)
         self.actionOpen.triggered.connect(self.open)
         self.actionOpen.setShortcut('Ctrl+O')
         self.actionTerminate.triggered.connect(self.terminate)
@@ -872,31 +878,17 @@ class MainApp(QMainWindow,ui):
         new()/new_project() directly, so no popup appears there.
     '''
     def new_file(self):
-        msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("New File")
-        msg_box.setIcon(QMessageBox.Question)
-        msg_box.setText("Do you want to save the current project before creating a new one?")
-        save_btn = msg_box.addButton("Save", QMessageBox.AcceptRole)
-        dont_save_btn = msg_box.addButton("Don't Save", QMessageBox.DestructiveRole)
-        cancel_btn = msg_box.addButton("Cancel", QMessageBox.RejectRole)
-        msg_box.setDefaultButton(save_btn)
-        msg_box.exec_()
-
-        clicked = msg_box.clickedButton()
-        if clicked is cancel_btn:
-            return
-        if clicked is save_btn:
-            if not self.save():
-                return  # user cancelled the Save As dialog; keep current project
-        self.new()
+        if self.maybe_save():
+            self.new()
 
     '''
         New is used to delete all the existing work.
     '''
     def new(self):
         try:
-            # Reset window title
-            self.setWindowTitle('Untitled - Chemical Simulator GUI')
+            # Reset window title; a new project has no file yet, so Ctrl+S must ask for one
+            self.last_saved_project = None
+            self._set_project_title('Untitled')
 
             # --- Reset all UnitOperation counters ---
             for cls in [MaterialStream, Mixer, Heater, Cooler, Valve, Flash,
@@ -1021,6 +1013,7 @@ class MainApp(QMainWindow,ui):
             self.undo_redo_helper()
             self.container.graphics.load_canvas_from_snapshot(previous, self.container)
             self._refresh_selected_compounds()
+            self.mark_modified()
             print(f"[UNDO] Scene restored → {len(previous.get('items', []))} items")
 
         except Exception as e:
@@ -1042,6 +1035,7 @@ class MainApp(QMainWindow,ui):
             self.undo_redo_helper()
             self.container.graphics.load_canvas_from_snapshot(snap, self.container)
             self._refresh_selected_compounds()
+            self.mark_modified()
             print(f"[REDO] Scene restored → {len(snap.get('items', []))} items")
 
         except Exception as e:
@@ -1062,7 +1056,7 @@ class MainApp(QMainWindow,ui):
         Function for saving the current canvas items and compound_selected
     '''
 
-    def save(self):
+    def save(self, save_as=False):
         snapshot = self.container.graphics.save_canvas()
         if snapshot is None:
             self.textBrowser.append(
@@ -1070,26 +1064,53 @@ class MainApp(QMainWindow,ui):
             )
             return False
         snapshot["result"] = self.container.result
-        for i in self.container.unit_operations:
-            i.saved = True
 
-        file_format = 'sim'
-        initial_path = QDir.currentPath() + ' untitled.' + file_format
-        file_name, _ = QFileDialog.getSaveFileName(self, "Save As",
-                                                  initial_path, "%s Files (*.%s);; All Files (*)" %
-                                                  (file_format.upper(), file_format))
-        if not file_name:
-            return False  # user cancelled the Save As dialog
+        # Ctrl+S writes straight to the current file; only ask for a name the first time or on Save As
+        file_name = getattr(self, "last_saved_project", None)
+        if save_as is True or not file_name:
+            initial_path = file_name or os.path.join(QDir.currentPath(), 'untitled.sim')
+            file_name, _ = QFileDialog.getSaveFileName(self, "Save As", initial_path,
+                                                      "SIM Files (*.sim);; All Files (*)")
+            if not file_name:
+                return False  # user cancelled the Save As dialog
         try:
             with open(file_name, 'wb') as f:
                 pickle.dump(snapshot, f, pickle.HIGHEST_PROTOCOL)
-            self.last_saved_project = file_name
-            fileName = file_name.split('/')[-1].split('.')[0]
-            self.setWindowTitle(fileName+' - Chemical Simulator GUI')
-            return True
-
         except Exception as e:
+            QMessageBox.critical(self, "Save Failed", f"Could not save the project to:\n{file_name}\n\n{e}")
             return False
+
+        for i in self.container.unit_operations:
+            i.saved = True
+        self.last_saved_project = file_name
+        self._set_project_title(os.path.splitext(os.path.basename(file_name))[0])
+        self.textBrowser.append(f"<span>[{self.current_time()}] Project saved to <b>{file_name}</b></span>")
+        return True
+
+    def save_as(self):
+        return self.save(save_as=True)
+
+    def _set_project_title(self, name):
+        """Show the project name in the title; [*] becomes '*' while there are unsaved changes."""
+        self.setWindowTitle(f"{name}[*] - Chemical Simulator GUI")
+        self.setWindowModified(False)
+
+    def mark_modified(self):
+        self.setWindowModified(True)
+
+    def maybe_save(self):
+        """Ask to save unsaved changes. Returns True when it is OK to discard the current project."""
+        if not self.isWindowModified():
+            return True
+        answer = QMessageBox.question(
+            self, "Unsaved Changes",
+            "The current project has unsaved changes.\nDo you want to save them?",
+            QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel,
+            QMessageBox.Save,
+        )
+        if answer == QMessageBox.Save:
+            return self.save()
+        return answer == QMessageBox.Discard
 
     '''
         Function for loading previous saved canvas and simulation 
@@ -1144,12 +1165,10 @@ class MainApp(QMainWindow,ui):
             if file_path:
                 file_name = file_path
             else:
-                file_format = 'sim'
-                initial_path = QDir.currentPath() + 'untitled.' + file_format
-
-                file_name, _ = QFileDialog.getOpenFileName(self, "Open As",
-                                                          initial_path, "%s Files (*.%s);; All Files (*)" %
-                                                          (file_format.upper(), file_format))
+                if not self.maybe_save():
+                    return
+                file_name, _ = QFileDialog.getOpenFileName(self, "Open", QDir.currentPath(),
+                                                          "SIM Files (*.sim);; All Files (*)")
             if file_name:
                 with open(file_name, 'rb') as f:
                     snapshot = pickle.load(f)
@@ -1165,8 +1184,7 @@ class MainApp(QMainWindow,ui):
                     )
                     return
 
-                fileName = file_name.split('/')[-1].split('.')[0]
-                self.setWindowTitle(fileName+' - Chemical Simulator GUI')
+                fileName = os.path.splitext(os.path.basename(file_name))[0]
                 self.last_saved_project = file_name
 
                 self.undo_redo_helper()
@@ -1194,6 +1212,8 @@ class MainApp(QMainWindow,ui):
                 clean_file('Redo')
                 push('Undo', snapshot)
                 self._update_undo_redo_actions()
+                # Set last: re-submitting the loaded values above marks the window modified
+                self._set_project_title(fileName)
 
                 self.textBrowser.append(
                     f"<span>[{self.current_time()}] Opened <b>{fileName}</b> ... </span>"
@@ -1251,6 +1271,10 @@ class MainApp(QMainWindow,ui):
         self._sel_status_label.setText("No compounds selected")
 
     def closeEvent(self, event):
+        if not self.maybe_save():
+            event.ignore()
+            return
+
         # Stop simulation thread if still running
         try:
             if self.thrd and self.thrd.is_alive():

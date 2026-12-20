@@ -114,11 +114,14 @@ class DockWidgetShortcutColumn(BaseDockWidget,ui_dialog):
             if hasattr(self, 'check_and_rename_if_needed'):
                 if not self.check_and_rename_if_needed():
                     return
+            if not self.inputs_valid():
+                return
             self.dict=[]
             self.dict = [self.input_dict[0].currentText(),self.input_dict[1].currentText(),float(self.input_dict[2].text()), float(self.input_dict[3].text()),
                         self.input_dict[4].currentText(), float(self.input_dict[5].text()), float(self.input_dict[6].text()), float(self.input_dict[7].text()),
                         self.input_dict[8].currentText()]            
             self.obj.param_setter(self.dict)
+            self.mark_project_modified()
             print("[DEBUG SHORTCUT]", {
                 "selected": self.dict[:2],
                 "compounds": self.obj.compounds,
@@ -136,8 +139,7 @@ class DockWidgetShortcutColumn(BaseDockWidget,ui_dialog):
             self.hide()
             
         except Exception as e:
-            print(f"[UI] Submit failed for {self.name}: {e}")
-            print(e)
+            self.show_submit_error(e)
 
     # result data tab
     def results_category(self,name):

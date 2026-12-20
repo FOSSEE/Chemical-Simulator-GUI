@@ -282,6 +282,8 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
             if hasattr(self, 'check_and_rename_if_needed'):
                 if not self.check_and_rename_if_needed():
                     return
+            if not self.inputs_valid():
+                return
             self.dict = {}
             for i in self.input_dict:
                 if i == "x_pc":
@@ -294,7 +296,7 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
                             total_moles += float(l[-1])
                         else:
                             self.show_error()
-                            break
+                            return
                     for c in range(len(compound_selected)):
                         mf.append(str(float(l[c]) / total_moles))
                         self.obj.variables[compound_selected[c]]['value'] = str(float(l[c]) / total_moles)
@@ -307,9 +309,10 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
                         self.dict[i] = self.input_dict[i].text()
                     else:
                         self.show_error()
-                        break
+                        return
 
             self.obj.param_setter(self.dict)
+            self.mark_project_modified()
 
             print(f"[UI] Submit successful for {self.name}")
             for i in self.container.graphics.graphicsView.items():
@@ -328,8 +331,7 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
             self.hide()
 
         except Exception as e:
-            print(f"[UI] Submit failed for {self.name}: {e}")
-            print(e)
+            self.show_submit_error(e)
 
     @staticmethod
     def show_result(ms_lst):

@@ -308,6 +308,8 @@ class Graphics(object):
             mw = findMainWindow(self)
             if mw is not None and hasattr(mw, "_update_undo_redo_actions"):
                 mw._update_undo_redo_actions()
+            if mw is not None and hasattr(mw, "mark_modified"):
+                mw.mark_modified()
         except Exception as e:
             print("[DEBUG] push_snapshot failed:", e)
 

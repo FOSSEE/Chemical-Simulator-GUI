@@ -1,8 +1,4 @@
-import platform
-if platform.system() == "Windows": import pyuac
-
 import sys
-import pyuac
 import math
 
 from mainApp import MainApp
@@ -411,10 +407,5 @@ def run():
 
 
 if __name__ == "__main__":
-    if platform.system() == "Windows":
-        if not pyuac.isUserAdmin():
-            pyuac.runAsAdmin()
-        else:
-            run()
-    else:
-        run()
+    # No admin elevation: generated simulation files now go to a per-user temp folder
+    run()

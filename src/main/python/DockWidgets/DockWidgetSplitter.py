@@ -915,6 +915,8 @@ class DockWidgetSplitter(BaseDockWidget, ui_dialog):
             if hasattr(self, 'check_and_rename_if_needed'):
                 if not self.check_and_rename_if_needed():
                     return
+            if not self.inputs_valid():
+                return
 
             new_no = int(
                 self.no_combo.currentText()
@@ -1031,6 +1033,7 @@ class DockWidgetSplitter(BaseDockWidget, ui_dialog):
             params.extend(spec_values)
 
             self.obj.param_setter(params)
+            self.mark_project_modified()
 
             # --------------------------------------------------
             # Update graphical output ports
@@ -1091,12 +1094,9 @@ class DockWidgetSplitter(BaseDockWidget, ui_dialog):
 
         except Exception as e:
 
-            print(
-                f"[UI] Submit failed for {self.name}: {e}"
-            )
-
             import traceback
             traceback.print_exc()
+            self.show_submit_error(e)
 
     def showEvent(self, event):
         super().showEvent(event)
