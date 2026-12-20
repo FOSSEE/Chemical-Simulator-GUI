@@ -5,7 +5,6 @@ import ctypes
 import sys
 import datetime
 from functools import partial
-import pyuac
 import warnings
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
