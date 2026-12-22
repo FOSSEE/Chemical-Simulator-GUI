@@ -226,11 +226,12 @@ class TestFlowsheetEquation(_CompoundsMixin, unittest.TestCase):
         n = flash.name
         self.assertEqual(
             flash.OM_Flowsheet_Equation(),
-            f'connect({n}.In[1], F.Out);\n'
-            f'connect(V.In, {n}.Out1);\nconnect(L.In, {n}.Out2);\n',
+            f'connect(F.Out, {n}.In);\n'
+            f'connect({n}.Out1, V.In);\n'
+            f'connect({n}.Out2, L.In);\n',
         )
         flash.output_stms = {1: stream('V')}
-        self.assertIn(f'connect(V.In, {n}.Out);\n', flash.OM_Flowsheet_Equation())
+        self.assertIn(f'connect({n}.Out, V.In);\n', flash.OM_Flowsheet_Equation())
 
     def test_compound_separator_vector_and_scalar_values(self):
         sep = CompoundSeparator()

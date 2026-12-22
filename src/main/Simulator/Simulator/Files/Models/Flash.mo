@@ -14,6 +14,7 @@ within Simulator.Files.Models;
     Real Pdew(start = Pmax, min = 0)"dew point pressure";
   
   extends GuessModels.InitialGuess;
+  extends Simulator.Files.ThermodynamicPackages.RaoultsLaw;
   
   equation
 //Mole Balance

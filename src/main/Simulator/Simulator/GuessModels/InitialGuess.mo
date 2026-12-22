@@ -79,10 +79,7 @@ model InitialGuess
      end for;
 //Initial guess for tray temperature
       Temp = (Tbg + Tdg) / 2;
-//Generation of Dew Temperatures for DC_guess
-      Pg = 1 / sum(xguess[:] ./ Psatdg);
-//Generation of Bubble Temperature for DC guess-(Temperatures)
-      Pg = sum(xguess[:] .* Psatbg[:]);
+
       for i in 1:Nc loop
         Psatbg[i] = Simulator.Files.ThermodynamicFunctions.Psat(C[i].VP, Tbg);
         Psatdg[i] = Simulator.Files.ThermodynamicFunctions.Psat(C[i].VP, Tdg);

@@ -370,7 +370,7 @@ class TestOMChemModels(unittest.TestCase):
         dc_params["numFeeds"] = "1"
         dc_params["feedStages"] = "5"
         dc_params["refluxRatio"] = "1.5"
-        dc_params["condensor.P"] = "101325"
+        dc_params["condenser.P"] = "101325"
         dc_params["reboiler.P"] = "101325"
         dc_params["condType"] = "Total"
         dc.thermoPackage = "Raoults_Law"
@@ -389,22 +389,22 @@ class TestOMChemModels(unittest.TestCase):
         dc.connect([feed1], [distillate, bottoms])
 
         init_code = dc.OM_Flowsheet_Init(["Benzene", "Toluene"])
-        self.assertIn("model Condensor", init_code)
+        self.assertIn("model Condenser", init_code)
         self.assertIn("model Tray", init_code)
         self.assertIn("model Reboiler", init_code)
-        self.assertIn(f"noOfStages=10,noOfFeeds=1,feedStages={{5}},condensor.condType=\"Total\"", init_code)
+        self.assertIn(f"noOfStages=10,noOfFeeds=1,feedStages={{5}},condenser.condType=\"Total\"", init_code)
         self.assertIn(f"Simulator.Streams.EnergyStream {dc.EngStm1.name};", init_code)
         self.assertIn(f"Simulator.Streams.EnergyStream {dc.EngStm2.name};", init_code)
 
         eqn_code = dc.OM_Flowsheet_Eqn(["Benzene", "Toluene"])
-        self.assertIn(f"connect({dc.name}.condensor_duty,{dc.EngStm1.name}.In);", eqn_code)
+        self.assertIn(f"connect({dc.name}.condenser_duty,{dc.EngStm1.name}.In);", eqn_code)
         self.assertIn(f"connect({dc.name}.En2, {dc.EngStm2.name}.In);", eqn_code)
         self.assertIn(f"connect({dc.name}.Out1, Distillate.In);", eqn_code)
         self.assertIn(f"connect({dc.name}.Out2, Bottoms.In);", eqn_code)
         self.assertIn(f"connect(ColFeed1.Out, {dc.name}.In[1]);", eqn_code)
         self.assertIn(f"{dc.name}.refluxRatio=1.5;", eqn_code)
         self.assertIn(f"{dc.name}.reboiler.P=101325;", eqn_code)
-        self.assertIn(f"{dc.name}.condensor.P=101325;", eqn_code)
+        self.assertIn(f"{dc.name}.condenser.P=101325;", eqn_code)
 
         # DistCol alternative mode (e.g. temperature T)
         dc2 = DistCol()
@@ -413,7 +413,7 @@ class TestOMChemModels(unittest.TestCase):
         dc2_params["numFeeds"] = "1"
         dc2_params["feedStages"] = "4"
         dc2_params["T"] = "360.0"
-        dc2_params["condensor.P"] = "101325"
+        dc2_params["condenser.P"] = "101325"
         dc2_params["reboiler.P"] = "101325"
         dc2_params["condType"] = "Partial"
         dc2.thermoPackage = "Raoults_Law"
@@ -421,7 +421,7 @@ class TestOMChemModels(unittest.TestCase):
         dc2.connect([feed1], [distillate, bottoms])
         dc2.OM_Flowsheet_Init(["Benzene", "Toluene"])
         eqn_code2 = dc2.OM_Flowsheet_Eqn(["Benzene", "Toluene"])
-        self.assertIn(f"{dc2.name}.condensor.T=360.0;", eqn_code2)
+        self.assertIn(f"{dc2.name}.condenser.T=360.0;", eqn_code2)
 
         # Shortcut Column
         sc = ShortcutColumn()

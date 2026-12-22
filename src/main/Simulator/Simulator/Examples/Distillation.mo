@@ -18,10 +18,10 @@ package Distillation
   end Reboiler;
 
   model DistColumn
-    extends Simulator.UnitOperations.DistillationColumn.DistCol;
-    Condenser condenser(Nc = Nc, C = C, Ctype = Ctype, Bin = Bin_t[1]);
-    Reboiler reboiler(Nc = Nc, C = C, Bin = Bin_t[Nt]);
-    Tray tray[Nt - 2](each Nc = Nc, each C = C, Bin = Bin_t[2:Nt - 1]);
+    extends Simulator.UnitOperations.DistillationColumn.DistCol(
+      redeclare model CondenserModel = Condenser,
+      redeclare model ReboilerModel = Reboiler,
+      redeclare model TrayModel = Tray);
   end DistColumn;
 
   model ms
