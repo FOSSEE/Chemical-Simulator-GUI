@@ -370,12 +370,6 @@ class TestMainAppActions(MainAppTestBase):
         with patch.object(undo_manager, "stack_size", side_effect=RuntimeError("disk")):
             self.main_app._update_undo_redo_actions()  # must not raise
 
-    def test_module_level_select_compounds_opens_dialog(self):
-        with patch("mainApp.ComponentSelectorWindow") as mock_dialog:
-            mock_dialog.return_value.exec_.return_value = QDialog.Accepted
-            mainApp.select_compounds(self.main_app)
-        mock_dialog.assert_called_once_with(self.main_app)
-
 
 # =============================================================================
 # simulate / terminate / close

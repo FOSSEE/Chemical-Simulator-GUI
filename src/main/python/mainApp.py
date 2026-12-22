@@ -1303,13 +1303,6 @@ class MainApp(QMainWindow,ui):
         event.accept()
         self.closed.emit()
 
-from python.utils.ComponentSelectorWindow import ComponentSelectorWindow
-
-def select_compounds(self):
-    dialog = ComponentSelectorWindow(self)
-    if dialog.exec_() == QDialog.Accepted:
-        print("User selected compounds successfully")
-
 # def run():
 #     app = QApplication(sys.argv)
 #     window = MainApp()
