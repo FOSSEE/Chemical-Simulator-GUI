@@ -1172,7 +1172,7 @@ class MainApp(QMainWindow,ui):
                                                           (file_format.upper(), file_format))
             if file_name:
                 with open(file_name, 'rb') as f:
-                    snapshot = pickle.load(f)
+                    snapshot = safe_load(f)
 
                 if isinstance(snapshot, list):
                     # .sim saved by the old save() — convert on the fly

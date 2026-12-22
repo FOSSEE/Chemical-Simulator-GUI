@@ -831,6 +831,22 @@ class TestMainAppSaveOpen(MainAppTestBase):
         self.assertEqual(mock_critical.call_args.args[1], "Error")
         self.assertIn("Failed to load project", mock_critical.call_args.args[2])
 
+    @patch("mainApp.QMessageBox.critical")
+    def test_open_blocks_malicious_pickle_payload(self, mock_critical):
+        class Exploit:
+            def __reduce__(self):
+                return (os.system, ("echo pwned",))
+
+        path = os.path.join(self.tmp_dir, "evil.sim")
+        with open(path, "wb") as f:
+            pickle.dump(Exploit(), f)
+
+        with patch("os.system") as mock_system:
+            self.main_app.open(path)
+        mock_system.assert_not_called()
+        mock_critical.assert_called_once()
+        self.assertIn("Disallowed pickle global", mock_critical.call_args.args[2])
+
     def test_open_with_results_shows_them(self):
         path = os.path.join(self.tmp_dir, "solved.sim").replace("\\", "/")
         self.main_app.component("Mixer")

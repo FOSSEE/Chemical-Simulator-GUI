@@ -1,21 +1,64 @@
 import os
 import pickle
 import copy
+import re
 
 _BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 UNDO_PATH = os.path.join(_BASE_DIR, "Simulator", "undo_redo")
+
+_VALID_STACK_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
+
+_ALLOWED_PICKLE_GLOBALS = frozenset({
+    ("builtins", "set"),
+    ("PyQt5.QtCore", "QPointF"),
+    ("python.OMChem.EngStm", "EngStm"),
+    ("python.utils.Streams", "MaterialStream"),
+    ("python.utils.UnitOperations", "AdiabaticCompressor"),
+    ("python.utils.UnitOperations", "AdiabaticExpander"),
+    ("python.utils.UnitOperations", "CentrifugalPump"),
+    ("python.utils.UnitOperations", "CompoundSeparator"),
+    ("python.utils.UnitOperations", "Cooler"),
+    ("python.utils.UnitOperations", "DistillationColumn"),
+    ("python.utils.UnitOperations", "Flash"),
+    ("python.utils.UnitOperations", "Heater"),
+    ("python.utils.UnitOperations", "Mixer"),
+    ("python.utils.UnitOperations", "ShortcutColumn"),
+    ("python.utils.UnitOperations", "Splitter"),
+    ("python.utils.UnitOperations", "Valve"),
+})
+
+
+class RestrictedUnpickler(pickle.Unpickler):
+    """Unpickler restricted to known simulator data classes (blocks code execution)."""
+
+    # shortcut: allowlist blocks find_class RCE gadgets; migrate .sim/.pkl to JSON for full defense-in-depth.
+    def find_class(self, module, name):
+        if (module, name) not in _ALLOWED_PICKLE_GLOBALS:
+            raise pickle.UnpicklingError(f"Disallowed pickle global: {module}.{name}")
+        return super().find_class(module, name)
+
+
+def safe_load(file_obj):
+    """Deserialize a simulator snapshot or stack using RestrictedUnpickler."""
+    return RestrictedUnpickler(file_obj).load()
+
+
+def _stack_path(file_name):
+    if not isinstance(file_name, str) or not _VALID_STACK_NAME.match(file_name):
+        raise ValueError(f"Invalid undo stack name: {file_name!r}")
+    return os.path.join(UNDO_PATH, f"{file_name}.pkl")
 
 
 # -------------------- Internal Helpers -------------------- #
 def _load_stack(file_name):
     """Internal: load stack from file safely."""
-    file_path = os.path.join(UNDO_PATH, f"{file_name}.pkl")
+    file_path = _stack_path(file_name)
     if not os.path.exists(file_path):
         return []
 
     try:
         with open(file_path, "rb") as f:
-            stack = pickle.load(f)
+            stack = safe_load(f)
             if not isinstance(stack, list):
                 print(f"[DEBUG] UndoManager._load_stack -> invalid format (not list)")
                 return []
@@ -28,15 +71,20 @@ def _load_stack(file_name):
 def _save_stack(file_name, stack):
     """Internal: save stack to file safely."""
     os.makedirs(UNDO_PATH, exist_ok=True)
-    file_path = os.path.join(UNDO_PATH, f"{file_name}.pkl")
+    file_path = _stack_path(file_name)
+    tmp_path = file_path + ".tmp"
 
     try:
         # Use temp file for atomic writes (prevents corruption on crash)
-        tmp_path = file_path + ".tmp"
         with open(tmp_path, "wb") as f:
             pickle.dump(stack, f)
         os.replace(tmp_path, file_path)
     except Exception as e:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
         print(f"[DEBUG] UndoManager._save_stack failed -> {e}")
 
 
@@ -82,7 +130,7 @@ def stack_size(file_name):
 
 def clean_file(file_name):
     """Clear Undo/Redo stack (both memory + file)."""
-    file_path = os.path.join(UNDO_PATH, f"{file_name}.pkl")
+    file_path = _stack_path(file_name)
     try:
         if os.path.exists(file_path):
             os.remove(file_path)
