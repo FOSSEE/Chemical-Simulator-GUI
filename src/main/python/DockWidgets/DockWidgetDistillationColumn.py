@@ -1,4 +1,5 @@
 import os, sys
+import traceback
 
 current = os.path.dirname(os.path.realpath(__file__))
 parent = os.path.dirname(current)
@@ -25,23 +26,36 @@ ui_dialog,_ = loadUiType(parentPath+'/ui/DockWidgets/DockWidgetDistillationColum
 
 class DockWidgetDistillationColumn(BaseDockWidget, ui_dialog):
 
-    def __init__(self,name,comptype,obj,container,parent=None):
-        BaseDockWidget.__init__(self,parent)
-        self.name=name
-        self.obj=obj
+    def __init__(self, name, comptype, obj, container, parent=None):
+        BaseDockWidget.__init__(self, parent)
+
+        self.name = name
+        self.obj = obj
         self.type = comptype
         self.container = container
+
         self.setupUi(self)
+        self.tabWidget.setCurrentIndex(0)
+
         self.setWindowTitle(obj.name)
+
         if hasattr(self, 'verticalLayout_2'):
-            self.verticalLayout_2.insertWidget(0, self.setup_name_editor())
+            self.verticalLayout_2.insertWidget(
+                0, self.setup_name_editor()
+            )
+
         self.input_dict = []
+
         self.pushButton_2.clicked.connect(self.param)
         self.dict = []
+
         self.input_params_list()
+
         self.name_type = None
         self.stage_res_table = DistillationColumnStagewiseResults()
-        self.stageResultsButton.clicked.connect(self.showStagewiseResults)
+        self.stageResultsButton.clicked.connect(
+            self.showStagewiseResults
+        )
 
     # input data tab
             
@@ -97,9 +111,9 @@ class DockWidgetDistillationColumn(BaseDockWidget, ui_dialog):
             self.le6.setFixedWidth(80)
             self.le7.setFixedWidth(80)
             self.le8.setFixedWidth(80)
-            self.cb1.setFixedWidth(180)
+            self.cb1.setFixedWidth(140)
             self.cb2.setFixedWidth(80)
-            self.cb3.setFixedWidth(180)
+            self.cb3.setFixedWidth(140)
             self.cb4.setFixedWidth(80)
             self.cb5.setFixedWidth(80)
             self.u2.setAlignment(Qt.AlignLeft)
@@ -139,12 +153,11 @@ class DockWidgetDistillationColumn(BaseDockWidget, ui_dialog):
             self.cbTP.setCurrentText(self.obj.variables['thermo_package']['value'])
 
             self.input_dict.append(self.cbTP)
-
             # self.input_dict = [self.le1, self.le2, self.le3, self.cb5, self.le5, self.cb1, self.cb2, self.le6, self.le7, self.cb3, self.cb4, self.le8]
              
-        except Exception as e:
-            print(f"[UI] Submit failed for {self.name}: {e}")
-            print(e)
+        except Exception:
+            print(f"[UI] Submit failed for {self.name}")
+            traceback.print_exc()
 
     def update_compounds(self):
         self.cb2.clear()
@@ -170,21 +183,22 @@ class DockWidgetDistillationColumn(BaseDockWidget, ui_dialog):
 
     def param(self):
         try:
-            if hasattr(self, 'check_and_rename_if_needed'):
-                if not self.check_and_rename_if_needed():
-                    return
-            self.dict= []
+            self.dict = []
             temp = 0
-            print("param.input_dict ", self.input_dict)
+
+            print("[DEBUG] input_dict length:", len(self.input_dict))
+            print("[DEBUG] Reading input parameters...")
+            for i, widget in enumerate(self.input_dict):
+                if hasattr(widget, 'text'):
+                    print(f"[DEBUG] input_dict[{i}] = {widget.text()!r}")
+                elif hasattr(widget, 'currentText'):
+                    print(f"[DEBUG] input_dict[{i}] = {widget.currentText()!r}")
+
             self.dict.append(int(self.input_dict[0].text()))
-            
+
             for i in range(self.obj.variables['Ni']['value']):
                 self.dict.append(int(self.input_dict[i+1].text()))
                 temp = i + 1
-                print(temp)
-
-            # print(temp)
-            # print(self.input_dict[temp+1])
             self.dict.append(self.input_dict[temp+1].currentText())
             # print(temp+1)
             self.dict.append(int(self.input_dict[temp+2].text()))
@@ -205,10 +219,9 @@ class DockWidgetDistillationColumn(BaseDockWidget, ui_dialog):
             #print(temp+9)
             self.dict.append(self.input_dict[temp+10].currentText())
             #print(temp + 10)
-
+            
             #print("param ", self.dict)
             self.obj.param_setter(self.dict)
-            print(f"[UI] Submit successful for {self.name}")
             if(self.isVisible()):
                 #added try block to safely handle the errors
                 try:

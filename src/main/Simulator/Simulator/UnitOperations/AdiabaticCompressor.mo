@@ -38,8 +38,6 @@ model AdiabaticCompressor "Model of an adiabatic compressor to provide energy to
     Placement(visible = true, transformation(origin = {0, -100}, extent = {{-10, -10}, {10, 10}}, rotation = 0), iconTransformation(origin = {0, -66}, extent = {{-10, -10}, {10, 10}}, rotation = 0)));
   //========================================================================================
   
-  extends GuessModels.InitialGuess;
-  
 equation
 //connector equations
   In.P = Pin;
