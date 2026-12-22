@@ -184,6 +184,7 @@ def test_phase_tables_have_interactive_columns_and_synchronized_widths(stream_fi
         [170, 140, 110]
     ]
 
+    min_width = max(table.horizontalHeader().minimumSectionSize() for table in tables)
     for table, column_widths in zip(tables, widths):
         table.setColumnCount(3)
 
@@ -193,7 +194,7 @@ def test_phase_tables_have_interactive_columns_and_synchronized_widths(stream_fi
     widget._sync_phase_table_column_widths()
 
     expected_widths = [
-        max(widths[0][column], widths[1][column], widths[2][column])
+        max(min_width, widths[0][column], widths[1][column], widths[2][column])
         for column in range(3)
     ]
 

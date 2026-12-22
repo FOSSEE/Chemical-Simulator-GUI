@@ -366,9 +366,13 @@ class DistillationColumn(UnitOperation):
         #print("param_setter ", params)
         temp = 0
         self.variables['Nt']['value'] = params[0]
-        for i in range(self.variables['Ni']['value']):
-            self.variables['InT_s']['value'].append(params[i+1])
-            temp = i + 1
+        ni = int(self.variables['Ni']['value'])
+
+        self.variables['InT_s']['value'] = [
+            int(params[i + 1]) for i in range(ni)
+        ]
+
+        temp = ni
         
         self.variables['Ctype']['value'] = params[temp+1]
         self.variables['Pcond']['value'] = params[temp+2]
@@ -387,7 +391,8 @@ class DistillationColumn(UnitOperation):
         if 'Compound' in self.variables['R_Spec']['type']:
             self.variables['R_Spec']['comp'] = params[temp+8]
         self.variables['R_Spec']['value'] = params[temp+9]
-        self.variables['thermo_package']['value'] = params[temp+10]
+        self.variables['thermo_package']['value'] = params[temp + 10]
+        self.thermo_package = params[temp + 10]
         #print(self.variables)
 
     def OM_Flowsheet_Initialize(self):
@@ -404,15 +409,17 @@ class DistillationColumn(UnitOperation):
         self.OM_data_init = self.OM_data_init + 'extends Simulator.UnitOperations.DistillationColumn.Reb;\n'
         self.OM_data_init = self.OM_data_init + 'extends Simulator.Files.ThermodynamicPackages.' + self.thermo_package + ';\n'
         self.OM_data_init = self.OM_data_init + 'end Reboiler;\n'
-        self.OM_data_init = self.OM_data_init + ("model distCol" + str(self.count) + "\n")
-        self.OM_data_init = self.OM_data_init + ("extends Simulator.UnitOperations.DistillationColumn.DistCol;\n")
-        self.OM_data_init = self.OM_data_init + (
-             "Condenser condenser(Nc = Nc, C = C, Ctype =Ctype, Bin = Bin_t[1], T(start = 300));\n")
-        self.OM_data_init = self.OM_data_init + (
-            "Reboiler reboiler(Nc = Nc, C = C, Bin = Bin_t[Nt]);\n")
-        self.OM_data_init = self.OM_data_init + (
-             "Tray tray[Nt - 2](each Nc = Nc, each C = C, Bin = Bin_t[2:Nt - 1]);\n")
-        self.OM_data_init = self.OM_data_init + ("end distCol" + str(self.count) + ";\n")
+        self.OM_data_init += "model distCol" + str(self.count) + "\n"
+
+        self.OM_data_init += (
+            "extends Simulator.UnitOperations.DistillationColumn.DistCol(\n"
+            "  redeclare model CondenserModel = Condenser,\n"
+            "  redeclare model ReboilerModel = Reboiler,\n"
+            "  redeclare model TrayModel = Tray\n"
+            ");\n"
+        )
+
+        self.OM_data_init += "end distCol" + str(self.count) + ";\n"
         comp_count = len(self.compounds)
         self.OM_data_init = self.OM_data_init + (
                 "distCol" + str(self.count) + " " + self.name + "(Nc = " + str(comp_count))
@@ -432,10 +439,11 @@ class DistillationColumn(UnitOperation):
                 'connect(' + self.name + '.Dist' + ", " + self.output_stms[1].name + '.In);\n')
         self.OM_data_eqn = self.OM_data_eqn + (
                 'connect(' + self.name + '.Bot' + ", " + self.output_stms[2].name + '.In);\n')
-        for i in range(len(self.input_stms)):
-            self.OM_data_eqn = self.OM_data_eqn + (
-                    'connect(' + self.input_stms[i +1].name + '.Out' + ", " + self.name + '.In_s[' + str(
-                i + 1) + ']);\n')
+        for input_id, stream in sorted(self.input_stms.items()):
+            self.OM_data_eqn += (
+                f'connect({stream.name}.Out, '
+                f'{self.name}.In_s[{input_id}]);\n'
+            )
         # ['Product Molar Flow   (mol/s)', 'Temperature  (K)', 'Compound Molar Fraction',
         #  'Compound Molar Flow    (mol/s)']
         if self.variables['C_Spec']['type'] == "Reflux Ratio":
@@ -620,22 +628,25 @@ class Flash(UnitOperation):
         print("Generating equations for:", self.name)
         self.OM_data_eqn = ''
 
-        # Input connections
+        # Input connection
         if self.input_stms:
-            for i, st in enumerate(self.input_stms.values()):
+            for st in self.input_stms.values():
                 if hasattr(st, 'name') and st.name:
-                    self.OM_data_eqn += f'connect({self.name}.In[{i+1}], {st.name}.Out);\n'
+                    self.OM_data_eqn += (
+                        f'connect({st.name}.Out, {self.name}.In);\n'
+                    )
 
         # Output connections
         strcount = 1
         for strm in self.output_stms.values():
-            # If unit has multiple outputs, use Out1, Out2...
-            # If it has only single output, just use 'Out'
             out_port = f"Out{strcount}" if len(self.output_stms) > 1 else "Out"
-            self.OM_data_eqn += f'connect({strm.name}.In, {self.name}.{out_port});\n'
+            self.OM_data_eqn += (
+                f'connect({self.name}.{out_port}, {strm.name}.In);\n'
+            )
             strcount += 1
 
         return self.OM_data_eqn
+
 
 
 class CentrifugalPump(UnitOperation):
@@ -935,7 +946,7 @@ class AdiabaticCompressor(UnitOperation):
         self.modes_list = ["Pdel","Pout","Q"]
         self.extra = ['AdiabaticCompressor']
         self.for_naming = ['AdiabaticCompressor']
-        self.thermo_pack_req = True
+        self.thermo_pack_req = False
         self.thermo_package ="RaoultsLaw" 
         self.parameters = ['Eff']
         type(self).counter += 1
@@ -962,7 +973,7 @@ class AdiabaticExpander(UnitOperation):
         self.modes_list = ["Pdel","Pout","Q"]
         self.extra = ['AdiabaticExpander']
         self.for_naming = ['AdiabaticExpander']
-        self.thermo_pack_req = True
+        self.thermo_pack_req = False
         self.thermo_package ="RaoultsLaw"
         self.parameters = ['Eff']
         type(self).counter += 1

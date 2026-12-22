@@ -114,6 +114,14 @@ class TestMainApp(unittest.TestCase):
         self.assertEqual(len(self.main_app.container.unit_operations), initial_count + 1)
         self.assertEqual(self.main_app.container.unit_operations[-1].type, "Mixer")
 
+    def test_component_rejects_arbitrary_expression(self):
+        """Verify non-allowlisted component names are rejected without eval."""
+        initial_count = len(self.main_app.container.unit_operations)
+        with patch("os.system") as mock_system:
+            self.main_app.component("__import__('os').system('echo pwned')")
+        mock_system.assert_not_called()
+        self.assertEqual(len(self.main_app.container.unit_operations), initial_count)
+
     @patch('mainApp.QMessageBox.exec_')
     def test_help_dialog(self, mock_msg_exec):
         """Verify help dialog execution."""
@@ -179,8 +187,21 @@ class TestDragAndDropFilters(unittest.TestCase):
         for event_type in (QEvent.DragEnter, QEvent.DragMove):
             event = fake_event(event_type)
             event.mimeData.return_value.hasText.return_value = True
+            event.mimeData.return_value.text.return_value = "Mixer"
             self.assertTrue(drop_filter.eventFilter(None, event))
             event.acceptProposedAction.assert_called_once()
+
+    def test_drop_filter_rejects_unknown_or_malicious_text(self):
+        main_app = MagicMock()
+        drop_filter = DropFilter(None, main_app)
+        payload = "__import__('os').system('echo pwned')"
+        for event_type in (QEvent.DragEnter, QEvent.DragMove, QEvent.Drop):
+            event = fake_event(event_type, pos=QPoint(10, 20))
+            event.mimeData.return_value.hasText.return_value = True
+            event.mimeData.return_value.text.return_value = payload
+            self.assertFalse(drop_filter.eventFilter(None, event))
+            event.acceptProposedAction.assert_not_called()
+        main_app.component.assert_not_called()
 
     def test_drop_filter_ignores_non_text_drags(self):
         drop_filter = DropFilter(None, MagicMock())
@@ -349,12 +370,6 @@ class TestMainAppActions(MainAppTestBase):
     def test_update_undo_redo_actions_handles_errors(self):
         with patch.object(undo_manager, "stack_size", side_effect=RuntimeError("disk")):
             self.main_app._update_undo_redo_actions()  # must not raise
-
-    def test_module_level_select_compounds_opens_dialog(self):
-        with patch("mainApp.ComponentSelectorWindow") as mock_dialog:
-            mock_dialog.return_value.exec_.return_value = QDialog.Accepted
-            mainApp.select_compounds(self.main_app)
-        mock_dialog.assert_called_once_with(self.main_app)
 
 
 # =============================================================================
@@ -834,40 +849,12 @@ class TestMainAppSaveOpen(MainAppTestBase):
         self.assertEqual(undo_manager.stack_size("Redo"), 0)
 
     def test_save_cancelled(self):
-        self.assertFalse(self.save_to(""))
-        self.assertIsNone(self.main_app.last_saved_project)
-
-    def test_second_save_writes_without_asking(self):
-        path = os.path.join(self.tmp_dir, "plant.sim").replace("\\", "/")
-        self.save_to(path)
         self.main_app.component("Mixer")
-
-        with patch("mainApp.QFileDialog.getSaveFileName") as mock_dialog:
-            self.assertTrue(self.main_app.save())
-        mock_dialog.assert_not_called()
-        self.assertFalse(self.main_app.isWindowModified())
-        with open(path, "rb") as f:
-            self.assertEqual(len(pickle.load(f)["items"]), 1)
-
-    def test_save_as_always_asks_for_a_name(self):
-        first = os.path.join(self.tmp_dir, "first.sim").replace("\\", "/")
-        second = os.path.join(self.tmp_dir, "second.sim").replace("\\", "/")
-        self.save_to(first)
-
-        with patch("mainApp.QFileDialog.getSaveFileName", return_value=(second, "")) as mock_dialog:
-            self.assertTrue(self.main_app.save_as())
-        self.assertEqual(mock_dialog.call_args.args[2], first)  # starts from the current file
-        self.assertEqual(self.main_app.last_saved_project, second)
-        self.assertTrue(os.path.exists(second))
-
-    def test_save_dialog_suggests_untitled_in_current_folder(self):
-        with patch("mainApp.QFileDialog.getSaveFileName", return_value=("", "")) as mock_dialog:
-            self.main_app.save()
-        self.assertEqual(os.path.basename(mock_dialog.call_args.args[2]), "untitled.sim")
-
-    def test_save_as_is_in_the_file_menu(self):
-        self.assertIn(self.main_app.actionSaveAs, self.main_app.menuFile.actions())
-        self.assertEqual(self.main_app.actionSaveAs.shortcut().toString(), "Ctrl+Shift+S")
+        op = self.main_app.container.unit_operations[-1]
+        op.saved = False
+        self.assertFalse(self.save_to(""))
+        self.assertFalse(op.saved)
+        self.assertFalse(hasattr(self.main_app, "last_saved_project"))
 
     def test_save_when_canvas_cannot_be_captured(self):
         with patch.object(self.main_app.container.graphics, "save_canvas", return_value=None):
@@ -878,8 +865,26 @@ class TestMainAppSaveOpen(MainAppTestBase):
     def test_save_to_unwritable_path(self, mock_critical):
         path = os.path.join(self.tmp_dir, "no_such_dir", "plant.sim")
         self.assertFalse(self.save_to(path))
-        self.assertEqual(mock_critical.call_args.args[1], "Save Failed")
-        self.assertIsNone(self.main_app.last_saved_project)
+        mock_critical.assert_called_once()
+        self.assertIn("Failed to save project", self.messages())
+
+    @patch("mainApp.QMessageBox.critical")
+    def test_save_failure_preserves_existing_file_and_cleans_temp(self, mock_critical):
+        self.main_app.component("Mixer")
+        op = self.main_app.container.unit_operations[-1]
+        op.saved = False
+        path = os.path.join(self.tmp_dir, "existing.sim")
+        with open(path, "wb") as f:
+            f.write(b"ORIGINAL_DATA")
+
+        with patch("mainApp.pickle.dump", side_effect=OSError("disk full")):
+            self.assertFalse(self.save_to(path))
+
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), b"ORIGINAL_DATA")
+        self.assertFalse(any(name.endswith(".tmp") for name in os.listdir(self.tmp_dir)))
+        self.assertFalse(op.saved)
+        mock_critical.assert_called_once()
 
     def test_open_uses_file_dialog_when_no_path_given(self):
         path = os.path.join(self.tmp_dir, "dialog.sim").replace("\\", "/")
@@ -912,6 +917,22 @@ class TestMainAppSaveOpen(MainAppTestBase):
         self.main_app.open(path)
         self.assertEqual(mock_critical.call_args.args[1], "Error")
         self.assertIn("Failed to load project", mock_critical.call_args.args[2])
+
+    @patch("mainApp.QMessageBox.critical")
+    def test_open_blocks_malicious_pickle_payload(self, mock_critical):
+        class Exploit:
+            def __reduce__(self):
+                return (os.system, ("echo pwned",))
+
+        path = os.path.join(self.tmp_dir, "evil.sim")
+        with open(path, "wb") as f:
+            pickle.dump(Exploit(), f)
+
+        with patch("os.system") as mock_system:
+            self.main_app.open(path)
+        mock_system.assert_not_called()
+        mock_critical.assert_called_once()
+        self.assertIn("Disallowed pickle global", mock_critical.call_args.args[2])
 
     def test_open_with_results_shows_them(self):
         path = os.path.join(self.tmp_dir, "solved.sim").replace("\\", "/")

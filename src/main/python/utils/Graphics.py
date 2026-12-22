@@ -1471,14 +1471,19 @@ class NodeItem(QtWidgets.QGraphicsItem):
         self.dock_widget = None
         lst.append(self)
 
-        if self.obj.type in unit_ops:
-            self.dock_widget = eval(f"DockWidget{self.obj.type}")(self.obj.name, self.obj.type, self.obj, self.container)
-        elif self.obj.type in streams:
-            self.dock_widget = eval(f"DockWidget{self.obj.type}")(self.obj.name, self.obj.type, self.obj, self.container)
-        elif self.obj.type in ["AdiabaticCompressor", "AdiabaticExpander"]:
-            self.dock_widget = DockWidgetCompressorExpander(self.obj.name, self.obj.type, self.obj, self.container)
-        else:
-            self.dock_widget = DockWidget(self.obj.name, self.obj.type, self.obj, self.container)
+        dock_widget_classes = {
+            'Splitter': DockWidgetSplitter,
+            'Mixer': DockWidgetMixer,
+            'DistillationColumn': DockWidgetDistillationColumn,
+            'Flash': DockWidgetFlash,
+            'CompoundSeparator': DockWidgetCompoundSeparator,
+            'ShortcutColumn': DockWidgetShortcutColumn,
+            'MaterialStream': DockWidgetMaterialStream,
+            'AdiabaticCompressor': DockWidgetCompressorExpander,
+            'AdiabaticExpander': DockWidgetCompressorExpander,
+        }
+        dock_cls = dock_widget_classes.get(self.obj.type, DockWidget)
+        self.dock_widget = dock_cls(self.obj.name, self.obj.type, self.obj, self.container)
 
         dock_widget_lst.append(self.dock_widget)
         self.dock_widget.node_item = self

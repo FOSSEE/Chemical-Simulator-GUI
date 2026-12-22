@@ -2,33 +2,61 @@
 
   model DistTray "Model of a tray used in distillation column"
     import Simulator.Files.*;
-    parameter ChemsepDatabase.GeneralProperties C[Nc];
-    parameter Integer Nc = 2 "Number of components";
     parameter Boolean Bin = true;
-    Real P(unit = "Pa", min = 0, start = Pg) "Pressure";
-    Real T(unit = "K", min = 0, start = Tg) "Temperature";
     Real Fin(unit = "mol/s", min = 0, start = Fg) "Feed molar flow";
-    Real xin_c[Nc](each unit = "1", each min = 0, each max = 1,start=xg) "Feed components mole fraction"; 
+    Real xin_c[Nc](
+      each unit = "1",
+      each min = 0,
+      each max = 1,
+      start = xg);
     Real Hin(unit = "kJ/kmol",start=Htotg) "Feed molar enthalpy"; 
     
     Real Fout(unit = "mol/s", min = 0, start = Fg) "Sidedraw molar flow";
     Real Fvap_s[2](each unit = "mol/s", each min = 0,start={Fg,Fg}) "Vapor molar flow";
     Real Fliq_s[2](each unit = "mol/s", each min = 0,start={Fg,Fg}) "Liquid molar flow";  
-    Real xout_c[Nc](each unit = "1", each min = 0, each max = 1, start=xg) "Components mole fraction at sidedraw";
-    Real xvap_sc[2, Nc](each unit = "1", each min = 0, each max = 1, start=yg) "Components vapor mole fraction";
-    Real xliq_sc[2, Nc](each unit = "1", each min = 0, each max = 1, start=xg) "Components liquid mole fraction";
+    Real xout_c[Nc](
+      each unit = "1",
+      each min = 0,
+      each max = 1,
+      start = xg);
+
+    Real xvap_sc[2, Nc](
+      each unit = "1",
+      each min = 0,
+      each max = 1,
+      start = {yg, yg});
+    Real xliq_sc[2, Nc](
+      each unit = "1",
+      each min = 0,
+      each max = 1,
+      start = {xg, xg});
  
-    Real Hvap_s[2](unit = "kJ/kmol",start=Hvapg) "Vapor molar enthalpy";
-    Real Hliq_s[2](unit = "kJ/kmol",start=Hliqg) "Liquid molar enthalpy";
+    Real Hvap_s[2](
+      each unit = "kJ/kmol",
+      each start = Hvapg);
+
+    Real Hliq_s[2](
+      each unit = "kJ/kmol",
+      each start = Hliqg);
+
     Real Q(unit = "W") "Heat load";
     Real Hout(unit = "kJ/kmol",start=Htotg) "Side draw molar enthalpy";
-    Real Hvapout_c[Nc](unit = "kJ/kmol",start=Hvapg) "Outlet components vapor molar enthalpy";
-    Real Hliqout_c[Nc](unit = "kJ/kmol",start=Hliqg) "Outlet components liquid molar enthalpy";
-    Real x_pc[3, Nc](each min =0, each max = 0,start={xguess,xguess,xguess});
-    
+    Real Hvapout_c[Nc](
+      each unit = "kJ/kmol",
+      each start = Hvapg);
+
+    Real Hliqout_c[Nc](
+      each unit = "kJ/kmol",
+      each start = Hliqg);
+    Real x_pc[3, Nc](
+      each min = 0,
+      each max = 1,
+      start = {xguess, xguess, xguess});
+
     Real Pdew(unit = "Pa", min = 0, start = Pmax) "Dew pressure";
     Real Pbubl(unit = "Pa", min = 0, start = Pmin) "Bubble pressure";
     Real Pdmy1, Tdmy1, xdmy1_pc[3,Nc], Fdmy1,Hdmy1, Sdmy1, xvapdmy1;
+
   //this is adjustment done since OpenModelica 1.11 is not handling array modification properly
     String OutType(start = "Null");
     //L or V
@@ -49,6 +77,7 @@
     Simulator.Files.Interfaces.enConn En annotation(
       Placement(visible = true, transformation(origin = {100, 40}, extent = {{-10, -10}, {10, 10}}, rotation = 0), iconTransformation(origin = {100, 40}, extent = {{-10, -10}, {10, 10}}, rotation = 0)));
   extends GuessModels.InitialGuess;
+  extends Simulator.Files.ThermodynamicPackages.BaseThermo;
   
   equation
 //connector equation

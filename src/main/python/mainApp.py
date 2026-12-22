@@ -1,6 +1,8 @@
 import pickle
 import threading
 import os
+import tempfile
+import html
 import ctypes
 import sys
 import datetime
@@ -64,22 +66,38 @@ class DragButtonFilter(QObject):
                     return True
         return False
 
+COMPONENT_CLASSES = {
+    "MaterialStream": MaterialStream,
+    "Mixer": Mixer,
+    "Splitter": Splitter,
+    "Heater": Heater,
+    "Cooler": Cooler,
+    "Flash": Flash,
+    "Valve": Valve,
+    "CentrifugalPump": CentrifugalPump,
+    "CompoundSeparator": CompoundSeparator,
+    "DistillationColumn": DistillationColumn,
+    "ShortcutColumn": ShortcutColumn,
+    "AdiabaticCompressor": AdiabaticCompressor,
+    "AdiabaticExpander": AdiabaticExpander,
+}
+
+
 class DropFilter(QObject):
     def __init__(self, parent, main_app):
         super().__init__(parent)
         self.main_app = main_app
 
     def eventFilter(self, obj, event):
-        if event.type() == QEvent.DragEnter:
-            if event.mimeData().hasText():
-                event.acceptProposedAction()
-                return True
-        elif event.type() == QEvent.DragMove:
-            if event.mimeData().hasText():
+        if event.type() in (QEvent.DragEnter, QEvent.DragMove):
+            mime = event.mimeData()
+            if mime.hasText() and mime.text() in COMPONENT_CLASSES:
                 event.acceptProposedAction()
                 return True
         elif event.type() == QEvent.Drop:
             component_type = event.mimeData().text()
+            if component_type not in COMPONENT_CLASSES:
+                return False
             # map from viewport coordinates to scene coordinates
             pos = self.main_app.graphicsView.mapToScene(event.pos())
             self.main_app.component(component_type, pos=pos)
@@ -778,7 +796,11 @@ class MainApp(QMainWindow,ui):
                 compounds = self.comp.get_compounds() if hasattr(self.comp, 'get_compounds') else compound_selected
                 obj = MaterialStream(compound_names=compounds)
             else:
-                obj = eval(self.type)()
+                cls = COMPONENT_CLASSES.get(self.type)
+                if cls is None:
+                    print(f"[SECURITY] Rejected unknown component type: {self.type!r}")
+                    return
+                obj = cls()
             print(f"[DEBUG] Created object: {obj} ({type(obj)})")
         except Exception as e:
             print("[DEBUG] Error creating object:", e)
@@ -1064,19 +1086,40 @@ class MainApp(QMainWindow,ui):
             return False
         snapshot["result"] = self.container.result
 
-        # Ctrl+S writes straight to the current file; only ask for a name the first time or on Save As
-        file_name = getattr(self, "last_saved_project", None)
-        if save_as is True or not file_name:
-            initial_path = file_name or os.path.join(QDir.currentPath(), 'untitled.sim')
-            file_name, _ = QFileDialog.getSaveFileName(self, "Save As", initial_path,
-                                                      "SIM Files (*.sim);; All Files (*)")
-            if not file_name:
-                return False  # user cancelled the Save As dialog
+        file_format = 'sim'
+        initial_path = os.path.join(QDir.currentPath(), 'untitled.' + file_format)
+        file_name, _ = QFileDialog.getSaveFileName(self, "Save As",
+                                                  initial_path, "%s Files (*.%s);; All Files (*)" %
+                                                  (file_format.upper(), file_format))
+        if not file_name:
+            return False  # user cancelled the Save As dialog
+        tmp_path = None
         try:
-            with open(file_name, 'wb') as f:
+            target_dir = os.path.dirname(os.path.abspath(file_name))
+            with tempfile.NamedTemporaryFile(mode='wb', dir=target_dir, delete=False, suffix='.tmp') as f:
+                tmp_path = f.name
                 pickle.dump(snapshot, f, pickle.HIGHEST_PROTOCOL)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, file_name)
+            tmp_path = None
+            for i in self.container.unit_operations:
+                i.saved = True
+            self.last_saved_project = file_name
+            fileName = os.path.splitext(os.path.basename(file_name))[0]
+            self.setWindowTitle(fileName+' - Chemical Simulator GUI')
+            return True
+
         except Exception as e:
-            QMessageBox.critical(self, "Save Failed", f"Could not save the project to:\n{file_name}\n\n{e}")
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            self.textBrowser.append(
+                f"<span style='color:red'>[{self.current_time()}] Failed to save project: {html.escape(str(e))}</span>"
+            )
+            QMessageBox.critical(self, "Error", f"Failed to save project:\n{e}")
             return False
 
         for i in self.container.unit_operations:
@@ -1170,7 +1213,7 @@ class MainApp(QMainWindow,ui):
                                                           "SIM Files (*.sim);; All Files (*)")
             if file_name:
                 with open(file_name, 'rb') as f:
-                    snapshot = pickle.load(f)
+                    snapshot = safe_load(f)
 
                 if isinstance(snapshot, list):
                     # .sim saved by the old save() — convert on the fly
@@ -1287,13 +1330,6 @@ class MainApp(QMainWindow,ui):
 
         event.accept()
         self.closed.emit()
-
-from python.utils.ComponentSelectorWindow import ComponentSelectorWindow
-
-def select_compounds(self):
-    dialog = ComponentSelectorWindow(self)
-    if dialog.exec_() == QDialog.Accepted:
-        print("User selected compounds successfully")
 
 # def run():
 #     app = QApplication(sys.argv)
