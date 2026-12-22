@@ -1,6 +1,8 @@
 import pickle
 import threading
 import os
+import tempfile
+import html
 import ctypes
 import sys
 import datetime
@@ -1090,25 +1092,41 @@ class MainApp(QMainWindow,ui):
             )
             return False
         snapshot["result"] = self.container.result
-        for i in self.container.unit_operations:
-            i.saved = True
 
         file_format = 'sim'
-        initial_path = QDir.currentPath() + ' untitled.' + file_format
+        initial_path = os.path.join(QDir.currentPath(), 'untitled.' + file_format)
         file_name, _ = QFileDialog.getSaveFileName(self, "Save As",
                                                   initial_path, "%s Files (*.%s);; All Files (*)" %
                                                   (file_format.upper(), file_format))
         if not file_name:
             return False  # user cancelled the Save As dialog
+        tmp_path = None
         try:
-            with open(file_name, 'wb') as f:
+            target_dir = os.path.dirname(os.path.abspath(file_name))
+            with tempfile.NamedTemporaryFile(mode='wb', dir=target_dir, delete=False, suffix='.tmp') as f:
+                tmp_path = f.name
                 pickle.dump(snapshot, f, pickle.HIGHEST_PROTOCOL)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, file_name)
+            tmp_path = None
+            for i in self.container.unit_operations:
+                i.saved = True
             self.last_saved_project = file_name
-            fileName = file_name.split('/')[-1].split('.')[0]
+            fileName = os.path.splitext(os.path.basename(file_name))[0]
             self.setWindowTitle(fileName+' - Chemical Simulator GUI')
             return True
 
         except Exception as e:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            self.textBrowser.append(
+                f"<span style='color:red'>[{self.current_time()}] Failed to save project: {html.escape(str(e))}</span>"
+            )
+            QMessageBox.critical(self, "Error", f"Failed to save project:\n{e}")
             return False
 
     '''

@@ -787,7 +787,11 @@ class TestMainAppSaveOpen(MainAppTestBase):
         self.assertEqual(undo_manager.stack_size("Redo"), 0)
 
     def test_save_cancelled(self):
+        self.main_app.component("Mixer")
+        op = self.main_app.container.unit_operations[-1]
+        op.saved = False
         self.assertFalse(self.save_to(""))
+        self.assertFalse(op.saved)
         self.assertFalse(hasattr(self.main_app, "last_saved_project"))
 
     def test_save_when_canvas_cannot_be_captured(self):
@@ -795,9 +799,30 @@ class TestMainAppSaveOpen(MainAppTestBase):
             self.assertFalse(self.main_app.save())
         self.assertIn("Failed to capture the canvas for saving.", self.messages())
 
-    def test_save_to_unwritable_path(self):
+    @patch("mainApp.QMessageBox.critical")
+    def test_save_to_unwritable_path(self, mock_critical):
         path = os.path.join(self.tmp_dir, "no_such_dir", "plant.sim")
         self.assertFalse(self.save_to(path))
+        mock_critical.assert_called_once()
+        self.assertIn("Failed to save project", self.messages())
+
+    @patch("mainApp.QMessageBox.critical")
+    def test_save_failure_preserves_existing_file_and_cleans_temp(self, mock_critical):
+        self.main_app.component("Mixer")
+        op = self.main_app.container.unit_operations[-1]
+        op.saved = False
+        path = os.path.join(self.tmp_dir, "existing.sim")
+        with open(path, "wb") as f:
+            f.write(b"ORIGINAL_DATA")
+
+        with patch("mainApp.pickle.dump", side_effect=OSError("disk full")):
+            self.assertFalse(self.save_to(path))
+
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), b"ORIGINAL_DATA")
+        self.assertFalse(any(name.endswith(".tmp") for name in os.listdir(self.tmp_dir)))
+        self.assertFalse(op.saved)
+        mock_critical.assert_called_once()
 
     def test_open_uses_file_dialog_when_no_path_given(self):
         path = os.path.join(self.tmp_dir, "dialog.sim").replace("\\", "/")
