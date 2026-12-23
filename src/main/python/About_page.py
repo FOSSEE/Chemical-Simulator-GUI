@@ -1,3 +1,7 @@
+import math
+
+# --- Cocoa #1c1411 palette (PR #174 review) ---
+COCOA_ABOUT_QSS = 'QDialog, QWidget#AboutDialog, QWidget#AboutWindow {\n    background-color: #1c1411;\n    color: #f5ebe6;\n}\nQScrollArea {\n    background-color: #1c1411;\n    border: none;\n}\nQFrame, QWidget[cocoaCard="true"] {\n    background-color: #291e1a;\n    border: 1px solid #4a3730;\n    border-radius: 10px;\n}\nQLabel {\n    background-color: transparent;\n    color: #f5ebe6;\n}\nQLabel[role="muted"] {\n    color: #cbb8b0;\n}\nQPushButton {\n    background-color: #3a2a24;\n    color: #fff7f3;\n    border: 1px solid #6b5046;\n    border-radius: 6px;\n    padding: 6px 14px;\n    font-weight: 600;\n}\nQPushButton:hover {\n    background-color: #4d3830;\n    border-color: #a67c6b;\n}\nQPushButton:pressed {\n    background-color: #241915;\n}'
 # About_page.py
 # -*- coding: utf-8 -*-
 
@@ -14,11 +18,11 @@ from PyQt5.QtGui import (
 from PyQt5.QtCore import Qt
 
 # --- Design tokens (kept in sync with the Landing page) --------------------
-BG_TOP = "#0f172a"          # Slate 900
-BG_BOTTOM = "#1e293b"       # Slate 800
+BG_TOP = "#1c1411"          # Slate 900
+BG_BOTTOM = "#2a1e19"       # Slate 800
 ACCENT = "#60a5fa"          # Blue 400
-TEXT_PRIMARY = "#e2e8f0"    # Slate 200
-TEXT_SECONDARY = "#94a3b8"  # Slate 400
+TEXT_PRIMARY = "#e6d5c7"    # Slate 200
+TEXT_SECONDARY = "#cbb5a4"  # Slate 400
 TEXT_MUTED = "#64748b"      # Slate 500
 
 CARD_WIDTH = 800
@@ -59,7 +63,7 @@ class AboutPage(QWidget):
                 font-size: 16px;
             }
             QPushButton:hover {
-                color: #ffffff;
+                color: #291e1a;
                 background-color: rgba(239, 68, 68, 0.85);
                 border: 1px solid rgba(239, 68, 68, 0.9);
             }
@@ -130,7 +134,7 @@ class AboutPage(QWidget):
         title = QLabel("Chemical Simulator GUI")
         title.setFont(self._fit_title_font(title.text(), CONTENT_WIDTH))
         title.setAlignment(Qt.AlignCenter)
-        title.setStyleSheet("color: #ffffff; background: transparent;")
+        title.setStyleSheet("color: #291e1a; background: transparent;")
         card_layout.addWidget(title)
 
         subtitle = QLabel("Cross-platform chemical process simulation")
@@ -310,14 +314,14 @@ class AboutPage(QWidget):
         else:
             btn.setStyleSheet("""
                 QPushButton {
-                    color: #e2e8f0;
+                    color: #e6d5c7;
                     background-color: rgba(255, 255, 255, 0.05);
                     border: 1px solid rgba(255, 255, 255, 0.18);
                     border-radius: 12px;
                     padding: 8px 26px;
                 }
                 QPushButton:hover {
-                    color: #ffffff;
+                    color: #291e1a;
                     background-color: rgba(255, 255, 255, 0.10);
                     border: 1px solid rgba(255, 255, 255, 0.35);
                 }
@@ -343,3 +347,164 @@ class AboutPage(QWidget):
         for y in range(0, self.height(), grid_size):
             painter.drawLine(0, y, self.width(), y)
         painter.end()
+
+
+# --- Cocoa Glass + Chemistry Doodle Theme (PR #174) ---
+import math as _math
+from PyQt5.QtCore import QObject as _QObject, QEvent as _QEvent, QPointF as _QPointF, Qt as _Qt
+from PyQt5.QtGui import QColor as _QColor, QPainter as _QPainter, QPen as _QPen, QPolygonF as _QPolygonF
+from PyQt5.QtWidgets import QLabel as _QLabel, QPushButton as _QPushButton
+
+_COCOA_GLASS_BTN_QSS = """
+QPushButton {
+    background-color: qlineargradient(
+        x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgba(255, 238, 220, 0.22),
+        stop:1 rgba(120, 82, 58, 0.26)
+    );
+    color: #fff6ed;
+    border: 1px solid rgba(242, 212, 182, 0.55);
+    border-radius: 10px;
+    padding: 9px 20px;
+    font-weight: 600;
+}
+QPushButton:hover {
+    background-color: qlineargradient(
+        x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgba(232, 184, 140, 0.36),
+        stop:1 rgba(145, 96, 64, 0.42)
+    );
+    border-color: rgba(255, 232, 206, 0.85);
+}
+QPushButton:pressed {
+    background-color: rgba(92, 58, 38, 0.65);
+}
+"""
+
+_COCOA_WINDOW_QSS = """
+QDialog, QWidget#AboutDialog, QWidget#AboutWindow {
+    background-color: #1c1411;
+    color: #f6ece4;
+}
+QScrollArea, QScrollArea > QWidget, QScrollArea > QWidget > QWidget {
+    background: transparent;
+    border: none;
+}
+"""
+
+class _AboutDoodleFilter(_QObject):
+    """Paints cocoa chemistry doodles directly on the About window/viewport."""
+    def __init__(self, target):
+        super().__init__(target)
+        self.target = target
+
+    def eventFilter(self, obj, event):
+        if obj is self.target and event.type() == _QEvent.Paint:
+            painter = _QPainter(obj)
+            if painter.isActive():
+                try:
+                    self._draw_doodles(painter, obj.width(), obj.height())
+                finally:
+                    painter.end()
+        return False
+
+    def _draw_hex(self, painter, cx, cy, r):
+        pts = [
+            _QPointF(cx + r * _math.cos(_math.radians(60 * i - 30)),
+                     cy + r * _math.sin(_math.radians(60 * i - 30)))
+            for i in range(6)
+        ]
+        painter.drawPolygon(_QPolygonF(pts))
+
+    def _draw_flask(self, painter, x, y, scale=1.0):
+        neck_w = 10 * scale
+        neck_h = 18 * scale
+        base_r = 22 * scale
+        painter.drawLine(_QPointF(x - neck_w / 2, y), _QPointF(x - neck_w / 2, y + neck_h))
+        painter.drawLine(_QPointF(x + neck_w / 2, y), _QPointF(x + neck_w / 2, y + neck_h))
+        painter.drawLine(_QPointF(x - neck_w / 2, y + neck_h), _QPointF(x - base_r, y + neck_h + 34 * scale))
+        painter.drawLine(_QPointF(x + neck_w / 2, y + neck_h), _QPointF(x + base_r, y + neck_h + 34 * scale))
+        painter.drawLine(_QPointF(x - base_r, y + neck_h + 34 * scale), _QPointF(x + base_r, y + neck_h + 34 * scale))
+
+    def _draw_doodles(self, painter, w, h):
+        painter.setRenderHint(_QPainter.Antialiasing, True)
+
+        # Warm cocoa backdrop fill so edges stay cohesive
+        painter.fillRect(0, 0, w, h, _QColor("#1c1411"))
+
+        # Subtle radial amber glow behind center card
+        painter.setPen(_Qt.NoPen)
+        painter.setBrush(_QColor(168, 114, 74, 24))
+        painter.drawEllipse(_QPointF(w * 0.5, h * 0.45), w * 0.34, h * 0.34)
+
+        # Dashed flow lines + benzene rings + flasks
+        pen = _QPen(_QColor(226, 188, 152, 58), 1.6)
+        pen.setStyle(_Qt.DashLine)
+        painter.setPen(pen)
+        self._draw_hex(painter, w * 0.10, h * 0.20, 38)
+        self._draw_hex(painter, w * 0.90, h * 0.26, 30)
+        self._draw_hex(painter, w * 0.86, h * 0.78, 44)
+
+        pen.setStyle(_Qt.SolidLine)
+        pen.setColor(_QColor(240, 206, 174, 52))
+        painter.setPen(pen)
+        self._draw_flask(painter, w * 0.08, h * 0.62, scale=1.15)
+        self._draw_flask(painter, w * 0.92, h * 0.50, scale=0.95)
+
+        # Connecting bond arcs
+        painter.drawArc(int(w * 0.05), int(h * 0.12), 160, 160, 20 * 16, 120 * 16)
+        painter.drawArc(int(w * 0.78), int(h * 0.65), 180, 180, 180 * 16, 130 * 16)
+
+def _apply_cocoa_glass_theme(root):
+    if root is None:
+        return
+    root.setStyleSheet((root.styleSheet() or "") + "\n" + _COCOA_WINDOW_QSS)
+
+    if not getattr(root, "_cocoa_doodle_installed", False):
+        flt = _AboutDoodleFilter(root)
+        root.installEventFilter(flt)
+        root._cocoa_doodle_filter = flt
+        root._cocoa_doodle_installed = True
+
+    # Ensure main title is bright cream and never merges with #1c1411
+    for lbl in root.findChildren(_QLabel):
+        txt = (lbl.text() or "").strip()
+        if txt == "Chemical Simulator GUI":
+            lbl.setStyleSheet(
+                "color: #fff5ea; background: transparent; font-size: 26px; font-weight: 700;"
+            )
+        elif "background-color: #1c1411" in (lbl.styleSheet() or "") and len(txt) < 60:
+            lbl.setStyleSheet((lbl.styleSheet() or "") + "; color: #f6ece4;")
+
+    # Apply frosted glass styling to all buttons (Visit FOSSEE, View on GitHub, etc.)
+    close_qss = (
+        "QPushButton {"
+        "  background-color: rgba(255, 240, 224, 0.14);"
+        "  color: #fff6ed;"
+        "  border: 1px solid rgba(242, 212, 182, 0.45);"
+        "  border-radius: 8px;"
+        "  padding: 0px;"
+        "  min-width: 34px;"
+        "  max-width: 34px;"
+        "  min-height: 34px;"
+        "  max-height: 34px;"
+        "  font-size: 18px;"
+        "  font-weight: 600;"
+        "}"
+        "QPushButton:hover { background-color: rgba(232, 184, 140, 0.30); }"
+    )
+    for btn in root.findChildren(_QPushButton):
+        txt = (btn.text() or "").strip()
+        is_close = (
+            btn.objectName().lower() in ("close_btn", "closebutton")
+            or txt in ("×", "✕", "x", "X", "·", "•", "")
+            and (btn.width() <= 48 or btn.height() <= 48 or btn.iconSize().width() <= 24)
+        )
+        if is_close and txt not in ("Visit FOSSEE", "View on GitHub"):
+            if not btn.icon() or btn.icon().isNull():
+                btn.setText("×")
+            btn.setStyleSheet(close_qss)
+        else:
+            btn.setStyleSheet(_COCOA_GLASS_BTN_QSS)
+
+    root.update()

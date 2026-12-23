@@ -225,7 +225,7 @@ class DockWidgetShortcutColumn(BaseDockWidget,ui_dialog):
             self.btn.setMaximumWidth(140)
             self.btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             self.btn.setStyleSheet(
-                "QPushButton { background: #2563EB; color: white; border: none; border-radius: 6px; padding: 6px 16px; font-weight: 600; }"
+                'QPushButton {  background-color: #2563EB;  color: #FFFFFF;  border: none;  border-radius: 6px;  padding: 6px 18px;  font-weight: 600;}QPushButton:hover { background-color: #1D4ED8; }QPushButton:pressed { background-color: #1E40AF; }QPushButton:disabled { background-color: #94A3B8; color: #F8FAFC; }'
                 "QPushButton:hover { background: #1D4ED8; }"
             )
             parent_w = self.btn.parentWidget()

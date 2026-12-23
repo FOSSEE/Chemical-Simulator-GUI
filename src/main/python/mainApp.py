@@ -119,6 +119,72 @@ class DropFilter(QObject):
 '''
     MainApp class is responsible for all the main App Ui operations
 '''
+class _ComponentTooltipPopup(QLabel):
+    def __init__(self):
+        super().__init__(None, Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setWordWrap(True)
+        self.setMaximumWidth(340)
+        self.setStyleSheet(
+            "QLabel {"
+            "  background-color: #0F172A;"
+            "  color: #F8FAFC;"
+            "  border: 1px solid #38BDF8;"
+            "  border-radius: 6px;"
+            "  padding: 8px 12px;"
+            "  font: 9pt 'Segoe UI';"
+            "}"
+        )
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(250)
+        self._timer.timeout.connect(self._reveal)
+        self._target = None
+        self._text = ""
+
+    def arm(self, widget, text):
+        if not text:
+            return
+        self._target = widget
+        self._text = text
+        self._timer.start()
+
+    def disarm(self):
+        self._timer.stop()
+        self._target = None
+        self.hide()
+
+    def _reveal(self):
+        w = self._target
+        if w is None or not w.isVisible():
+            return
+        self.setText(self._text)
+        self.adjustSize()
+        top_left = w.mapToGlobal(QPoint(0, 0))
+        x = top_left.x() - self.width() - 10
+        if x < 8:
+            x = top_left.x() + w.width() + 10
+        y = top_left.y()
+        self.move(x, y)
+        self.show()
+        self.raise_()
+
+
+class _ComponentTooltipFilter(QObject):
+    def __init__(self, popup):
+        super().__init__(popup)
+        self.popup = popup
+
+    def eventFilter(self, obj, event):
+        t = event.type()
+        if t == QEvent.Enter:
+            self.popup.arm(obj, obj.property("_tip_text") or "")
+        elif t in (QEvent.Leave, QEvent.MouseButtonPress, QEvent.Hide, QEvent.Wheel):
+            self.popup.disarm()
+        return False
+
+
 class MainApp(QMainWindow,ui):
     closed = pyqtSignal()
     global compound_selected
@@ -279,19 +345,7 @@ class MainApp(QMainWindow,ui):
         # Style tooltips globally so hovering any toolbar icon shows name + capability
         app = QApplication.instance()
         if app is not None:
-            app.setStyleSheet(
-                app.styleSheet()
-                + """
-                QToolTip {
-                    background-color: #1E293B;
-                    color: #F8FAFC;
-                    border: 1px solid #64748B;
-                    border-radius: 6px;
-                    padding: 6px 10px;
-                    font: 9pt 'Segoe UI';
-                }
-                """
-            )
+            pass
 
         action_meta = {
             "actionNew": ("New", "New Flowsheet — Start a blank simulation canvas and clear existing units."),
@@ -685,6 +739,14 @@ class MainApp(QMainWindow,ui):
         self.pushButton_16.setToolTip("Expands a gas stream to produce work output, lowering pressure and temperature.")
         self.pushButton_26.setToolTip("Separates mixtures into products based on volatility differences using vapor–liquid equilibrium.")
         self.pushButton_18.setToolTip("Performs approximate distillation using shortcut (simplified) column calculations.")
+
+        self._tip_popup = _ComponentTooltipPopup()
+        self._tip_filter = _ComponentTooltipFilter(self._tip_popup)
+        for btn in button_to_type:
+            tip = btn.toolTip()
+            btn.setProperty("_tip_text", tip)
+            btn.setToolTip("")
+            btn.installEventFilter(self._tip_filter)
 
         # --- Install Filters and Connect Clicks ---
         for btn, comp_type in button_to_type.items():

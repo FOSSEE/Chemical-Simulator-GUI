@@ -522,13 +522,17 @@ class LandingPage(QWidget):
     def show_about(self):
         self.about_window = QWidget()
         self.about_window.setWindowTitle("About Chemical Simulator GUI")
-        self.about_window.setStyleSheet("background-color: #0f172a;")
+        self.about_window.setAttribute(Qt.WA_StyledBackground, True)
+        self.about_window.setStyleSheet("QWidget { background-color: #1c1411; color: #f6ece4; }")
 
         layout = QVBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
         self.about_window.setLayout(layout)
 
         about_widget = AboutPage(on_close=self.about_window.close)
+        from About_page import _apply_cocoa_glass_theme as _apply_about_cocoa
+        _apply_about_cocoa(self.about_window)
+        _apply_about_cocoa(about_widget)
         layout.addWidget(about_widget)
 
         self.about_window.showMaximized()

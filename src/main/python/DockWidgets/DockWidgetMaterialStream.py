@@ -677,7 +677,7 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
         if hasattr(self, "pushButton_2"):
             self.pushButton_2.setMinimumWidth(110)
             self.pushButton_2.setStyleSheet(
-                "QPushButton { background: #2563EB; color: white; border: none; border-radius: 6px; padding: 6px 18px; font-weight: 600; }"
+                'QPushButton {  background-color: #2563EB;  color: #FFFFFF;  border: none;  border-radius: 6px;  padding: 6px 18px;  font-weight: 600;}QPushButton:hover { background-color: #1D4ED8; }QPushButton:pressed { background-color: #1E40AF; }QPushButton:disabled { background-color: #94A3B8; color: #F8FAFC; }'
                 "QPushButton:hover { background: #1D4ED8; }"
             )
         for btn in (getattr(self, "btn_normalize", None), getattr(self, "btn_equalize", None)):
