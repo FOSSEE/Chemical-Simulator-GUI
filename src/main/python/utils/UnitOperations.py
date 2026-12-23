@@ -347,7 +347,7 @@ class DistillationColumn(UnitOperation):
             'Nout'  :           {'name':'No of Sidedraws',          'value':None,           'unit':''},
             'Nt'    :           {'name':'No of Stages',             'value':12,             'unit':''},
             'InT_s' :           {'name':'Feed Stage',              'value':[],           'unit':''},
-            'thermo_package' :  {'name':'Thermo Package',           'value':'Raoults_Law',  'unit':''},
+            'thermo_package' :  {'name':'Thermo Package',           'value':'RaoultsLaw',   'unit':''},
             'Ctype' :           {'name':'Condenser Type',           'value':'Total',             'unit':''},
             'Pcond' :           {'name':'Condenser Pressure',       'value':101325,         'unit':'Pa'},
             'Preb'  :           {'name':'Reboiler Pressure',        'value':101325,         'unit':'Pa'},
@@ -396,30 +396,31 @@ class DistillationColumn(UnitOperation):
         #print(self.variables)
 
     def OM_Flowsheet_Initialize(self):
+        c = str(self.count)
         self.OM_data_init = ''
-        self.OM_data_init = self.OM_data_init + 'model Condenser\n'
-        self.OM_data_init = self.OM_data_init + 'extends Simulator.UnitOperations.DistillationColumn.Cond;\n'
-        self.OM_data_init = self.OM_data_init + 'extends Simulator.Files.ThermodynamicPackages.' + self.thermo_package + ';\n'
-        self.OM_data_init = self.OM_data_init + 'end Condenser;\n'
-        self.OM_data_init = self.OM_data_init + 'model Tray\n'
-        self.OM_data_init = self.OM_data_init + 'extends Simulator.UnitOperations.DistillationColumn.DistTray;\n'
-        self.OM_data_init = self.OM_data_init + 'extends Simulator.Files.ThermodynamicPackages.' + self.thermo_package + ';\n'
-        self.OM_data_init = self.OM_data_init + 'end Tray;\n'
-        self.OM_data_init = self.OM_data_init + 'model Reboiler\n'
-        self.OM_data_init = self.OM_data_init + 'extends Simulator.UnitOperations.DistillationColumn.Reb;\n'
-        self.OM_data_init = self.OM_data_init + 'extends Simulator.Files.ThermodynamicPackages.' + self.thermo_package + ';\n'
-        self.OM_data_init = self.OM_data_init + 'end Reboiler;\n'
-        self.OM_data_init += "model distCol" + str(self.count) + "\n"
+        self.OM_data_init += f'model Condenser{c}\n'
+        self.OM_data_init += 'extends Simulator.UnitOperations.DistillationColumn.Cond;\n'
+        self.OM_data_init += f'extends Simulator.Files.ThermodynamicPackages.{self.thermo_package};\n'
+        self.OM_data_init += f'end Condenser{c};\n'
+        self.OM_data_init += f'model Tray{c}\n'
+        self.OM_data_init += 'extends Simulator.UnitOperations.DistillationColumn.DistTray;\n'
+        self.OM_data_init += f'extends Simulator.Files.ThermodynamicPackages.{self.thermo_package};\n'
+        self.OM_data_init += f'end Tray{c};\n'
+        self.OM_data_init += f'model Reboiler{c}\n'
+        self.OM_data_init += 'extends Simulator.UnitOperations.DistillationColumn.Reb;\n'
+        self.OM_data_init += f'extends Simulator.Files.ThermodynamicPackages.{self.thermo_package};\n'
+        self.OM_data_init += f'end Reboiler{c};\n'
+        self.OM_data_init += f"model distCol{c}\n"
 
         self.OM_data_init += (
             "extends Simulator.UnitOperations.DistillationColumn.DistCol(\n"
-            "  redeclare model CondenserModel = Condenser,\n"
-            "  redeclare model ReboilerModel = Reboiler,\n"
-            "  redeclare model TrayModel = Tray\n"
+            f"  redeclare model CondenserModel = Condenser{c},\n"
+            f"  redeclare model ReboilerModel = Reboiler{c},\n"
+            f"  redeclare model TrayModel = Tray{c}\n"
             ");\n"
         )
 
-        self.OM_data_init += "end distCol" + str(self.count) + ";\n"
+        self.OM_data_init += f"end distCol{c};\n"
         comp_count = len(self.compounds)
         self.OM_data_init = self.OM_data_init + (
                 "distCol" + str(self.count) + " " + self.name + "(Nc = " + str(comp_count))
@@ -456,11 +457,11 @@ class DistillationColumn(UnitOperation):
             self.OM_data_eqn = self.OM_data_eqn + (self.output_stms[1].name + '.' + 'T = ' + str(
                 self.variables['C_Spec']['value']) + ';\n')
         elif self.variables['C_Spec']['type'] == "Compound Molar Fraction":
-            self.OM_data_eqn = self.OM_data_eqn + (self.output_stms[1].name + '.x_pc[1,:' +
+            self.OM_data_eqn = self.OM_data_eqn + (self.output_stms[1].name + '.x_pc[1,' +
                                str(self.compounds.index(self.variables['C_Spec']['comp']) + 1) + '] = ' + str(
                                self.variables['C_Spec']['value']) + ';\n')
         elif self.variables['C_Spec']['type'] == "Compound Molar Flow    (mol/s)":
-            self.OM_data_eqn = self.OM_data_eqn + (self.output_stms[1].name + '.F_pc[1,:' +
+            self.OM_data_eqn = self.OM_data_eqn + (self.output_stms[1].name + '.F_pc[1,' +
                                str(self.compounds.index(self.variables['C_Spec']['comp']) + 1) + '] = ' + str(
                                self.variables['C_Spec']['value']) + ';\n')
         elif self.mode:
@@ -477,11 +478,11 @@ class DistillationColumn(UnitOperation):
             self.OM_data_eqn = self.OM_data_eqn + (self.output_stms[2].name + '.' + 'T = ' + str(
                                self.variables['R_Spec']['value']) + ';\n')
         elif self.variables['R_Spec']['type'] == "Compound Molar Fraction":
-            self.OM_data_eqn = self.OM_data_eqn + (self.output_stms[2].name + '.x_pc[1,:' +
+            self.OM_data_eqn = self.OM_data_eqn + (self.output_stms[2].name + '.x_pc[1,' +
                                str(self.compounds.index(self.variables['R_Spec']['comp']) + 1) + '] = ' + str(
                                self.variables['R_Spec']['value']) + ';\n')
         elif self.variables['R_Spec']['type'] == "Compound Molar Flow    (mol/s)":
-            self.OM_data_eqn = self.OM_data_eqn + (self.output_stms[2].name + '.F_pc[1,:' +
+            self.OM_data_eqn = self.OM_data_eqn + (self.output_stms[2].name + '.F_pc[1,' +
                                str(self.compounds.index(self.variables['R_Spec']['comp']) + 1) + '] = ' + str(
                                self.variables['R_Spec']['value']) + ';\n')
 

@@ -217,7 +217,8 @@ class TestFinal100Coverage(unittest.TestCase):
         dw_dc = DockWidgetDistillationColumn(dc.name, dc.type, dc, self.container)
         dw_dc.show()
         dw_dc.container = object()
-        dw_dc.param()
+        with patch("python.DockWidgets.DockWidgetDistillationColumn.QMessageBox.warning"):
+            dw_dc.param()
 
         sc = ShortcutColumn(); sc.name = "SC_Rem"
         orig_sc_setup = DockWidgetShortcutColumn.setupUi
@@ -436,7 +437,9 @@ class TestFinal100Coverage(unittest.TestCase):
 
         dc = DistillationColumn(); dc.name = "DC_100"
         dw_dc = DockWidgetDistillationColumn(dc.name, dc.type, dc, self.container)
-        dw_dc.show(); dw_dc.container = object(); dw_dc.param()
+        dw_dc.show(); dw_dc.container = object()
+        with patch("python.DockWidgets.DockWidgetDistillationColumn.QMessageBox.warning"):
+            dw_dc.param()
 
         mx = Mixer(); mx.name = "MX_100"
         dw_mx = DockWidgetMixer(mx.name, mx.type, mx, self.container)

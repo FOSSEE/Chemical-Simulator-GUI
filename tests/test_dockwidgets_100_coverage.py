@@ -170,12 +170,13 @@ class TestDockWidgets100Coverage(unittest.TestCase):
         # --- DistillationColumn ---
         dc = DistillationColumn(); dc.name = "DC_1"
         dw_dc = DockWidgetDistillationColumn(dc.name, dc.type, dc, self.container)
-        with patch.object(dw_dc, "check_and_rename_if_needed", return_value=False):
+        with patch("python.DockWidgets.DockWidgetDistillationColumn.QMessageBox.warning"):
+            with patch.object(dw_dc, "check_and_rename_if_needed", return_value=False):
+                dw_dc.param()
+            dw_dc.container = None
             dw_dc.param()
-        dw_dc.container = None
-        dw_dc.param()
-        dw_dc.input_dict = None
-        dw_dc.param()
+            dw_dc.input_dict = None
+            dw_dc.param()
         dw_dc.cb1 = None
         dw_dc.input_params_list()
         dw_dc.results_category(dc.name)
@@ -347,18 +348,19 @@ class TestDockWidgets100Coverage(unittest.TestCase):
         dw_tab.results_category(v_ok.name)
 
         # 2. Visible scrollbar except blocks in Flash, CompoundSeparator, Mixer, DistillationColumn, ShortcutColumn
-        for cls_op, cls_dw in [
-            (Flash, DockWidgetFlash),
-            (CompoundSeparator, DockWidgetCompoundSeparator),
-            (Mixer, DockWidgetMixer),
-            (DistillationColumn, DockWidgetDistillationColumn),
-            (ShortcutColumn, DockWidgetShortcutColumn),
-        ]:
-            op = cls_op(); op.name = f"{op.type}_Vis"
-            dw = cls_dw(op.name, op.type, op, self.container)
-            dw.show()
-            dw.container = None
-            dw.param()
+        with patch("python.DockWidgets.DockWidgetDistillationColumn.QMessageBox.warning"):
+            for cls_op, cls_dw in [
+                (Flash, DockWidgetFlash),
+                (CompoundSeparator, DockWidgetCompoundSeparator),
+                (Mixer, DockWidgetMixer),
+                (DistillationColumn, DockWidgetDistillationColumn),
+                (ShortcutColumn, DockWidgetShortcutColumn),
+            ]:
+                op = cls_op(); op.name = f"{op.type}_Vis"
+                dw = cls_dw(op.name, op.type, op, self.container)
+                dw.show()
+                dw.container = None
+                dw.param()
 
         # 3. DockWidgetCompressorExpander remaining lines (34-39, 56-57, 103, 134)
         comp = AdiabaticCompressor(); comp.name = "AC_Vis"

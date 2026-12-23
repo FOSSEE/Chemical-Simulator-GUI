@@ -101,8 +101,8 @@
       Hvapout_c[i] = Simulator.Files.ThermodynamicFunctions.HVapId(C[i].SH, C[i].VapCp, C[i].HOV, C[i].Tc, T);
     end for;
     Hvapout = sum(xvapout_c[:] .* Hvapout_c[:]) + Hres_p[3];
-// bubble point calculations
-    P = sum(xout_c[:] .* exp(C[:].VP[2] + C[:].VP[3] / T + C[:].VP[4] * log(T) + C[:].VP[5] .* T .^ C[:].VP[6]));
+// bubble point calculations (uses Pvap_c from Psat so T is guarded against T <= 0)
+    P = sum(xout_c[:] .* Pvap_c[:]);
 //    Fout = 10;
     Fin * Hin + Fliqin * Hliqin = Fout * Hout + Fvapout * Hvapout + Q;
     annotation(

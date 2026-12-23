@@ -250,3 +250,49 @@ def test_param_submission_ignores_scrollbar_error(dist_col_fixture):
     obj.param_setter.assert_called_once()
     assert obj.param_setter.call_args[0][0][0] == 12
     assert not widget.isVisible()
+
+
+def test_param_submission_accepts_float_specs(dist_col_fixture):
+    widget, obj, _ = dist_col_fixture
+    widget.input_dict[0].setText("12")
+    widget.input_dict[1].setText("7")
+    widget.input_dict[2].setCurrentText("Total")
+    widget.input_dict[3].setText("101325.5")
+    widget.input_dict[4].setCurrentText("Compound Molar Fraction")
+    widget.input_dict[5].setCurrentText("Water")
+    widget.input_dict[6].setText("0.95")
+    widget.input_dict[7].setText("101325.0")
+    widget.input_dict[8].setCurrentText("Product Molar Flow   (mol/s)")
+    widget.input_dict[10].setText("50.5")
+
+    widget.param()
+
+    obj.param_setter.assert_called_once()
+    submitted = obj.param_setter.call_args[0][0]
+    assert submitted[3] == pytest.approx(101325.5)
+    assert submitted[6] == pytest.approx(0.95)
+    assert submitted[7] == pytest.approx(101325.0)
+    assert submitted[10] == pytest.approx(50.5)
+
+
+def test_stagewise_vapor_and_liquid_columns_not_swapped(dist_col_fixture):
+    widget, obj, container = dist_col_fixture
+    name = obj.name
+    obj.variables['Nt']['value'] = 3
+    obj.compounds = ["Benzene"]
+    container.result = [
+        [
+            f"{name}.condenser.x_pc[1,1]",
+            f"{name}.condenser.x_pc[2,1]",
+            f"{name}.condenser.x_pc[3,1]",
+        ],
+        [0.95, 0.90, 0.99],
+    ]
+
+    widget.results_category(name)
+
+    table = widget.stage_res_table.x_pc_table
+    assert table.horizontalHeaderItem(0).text() == "Benzene(Vapor)"
+    assert table.horizontalHeaderItem(1).text() == "Benzene(Liquid)"
+    assert table.item(0, 0).text() == "0.99"
+    assert table.item(0, 1).text() == "0.90"

@@ -229,6 +229,45 @@ class TestFlowsheetSimulationLifecycle(unittest.TestCase):
         self.assertIn('loadFile("package.mo");', mos_content)
         self.assertIn('loadFile("Flowsheet.mo");', mos_content)
         self.assertIn("simulate(Simulator.Flowsheet.FlowsheetSimulation", mos_content)
+        self.assertIn('simflags="-nlssMaxDensity=0 -nls=hybrid"', mos_content)
+
+    def test_send_for_simulation_eqn_rejects_header_only_csv(self):
+        csvpath = os.path.join(self.temp_dir, "Simulator.Flowsheet.FlowsheetSimulation_res.csv")
+        with open(csvpath, "w", encoding="utf-8") as f:
+            f.write("time,MS1.T\n")
+
+        mock_proc = MagicMock()
+        mock_proc.communicate.return_value = (
+            b"LOG_ASSERT | info | simulation terminated by an assertion at initialization\n",
+            b"",
+        )
+        self.flowsheet.sim_method = "Eqn"
+        with patch.object(self.flowsheet, "get_omc_path", return_value="/usr/bin/omc"), \
+             patch("python.OMChem.Flowsheet.Popen", return_value=mock_proc), \
+             patch("os.remove"):
+            self.flowsheet.send_for_simulation_Eqn([])
+
+        self.assertEqual(self.flowsheet.result_data, [])
+        self.assertTrue(self.flowsheet.last_error)
+
+    def test_send_for_simulation_eqn_detects_crlf_failure(self):
+        csvpath = os.path.join(self.temp_dir, "Simulator.Flowsheet.FlowsheetSimulation_res.csv")
+        with open(csvpath, "w", encoding="utf-8") as f:
+            f.write("time,MS1.T\n0.0,300\n")
+
+        mock_proc = MagicMock()
+        mock_proc.communicate.return_value = (
+            b"timeSimulation = 0.0,\r\nError: initialization failed\r\n",
+            b"",
+        )
+        self.flowsheet.sim_method = "Eqn"
+        with patch.object(self.flowsheet, "get_omc_path", return_value="/usr/bin/omc"), \
+             patch("python.OMChem.Flowsheet.Popen", return_value=mock_proc), \
+             patch("os.remove"):
+            self.flowsheet.send_for_simulation_Eqn([])
+
+        self.assertEqual(self.flowsheet.result_data, [])
+        self.assertIn("Error: initialization failed", self.flowsheet.last_error)
 
     def test_ext_data_mapping(self):
         """Verify that simulation results from CSV header and last row are correctly parsed into streams."""

@@ -198,16 +198,21 @@ class Flowsheet():
             print(stderr_text)
            
             csvpath = os.path.join(self.sim_dir_path,'Simulator.Flowsheet.FlowsheetSimulation_res.csv')
-            if 'timeSimulation = 0.0,\n' in stdout_text or not os.path.exists(csvpath):
+            normalized_stdout = stdout_text.replace('\r\n', '\n')
+            if 'timeSimulation = 0.0,\n' in normalized_stdout or not os.path.exists(csvpath):
                 self.result_data = []
                 self.last_error = self._extract_omc_error(stdout_text, stderr_text)
             else:
-                with open (csvpath,'r') as resultFile:
+                with open(csvpath, 'r', encoding='utf-8') as resultFile:
+                    self.result_data = list(csv.reader(resultFile, delimiter=','))
+                if len(self.result_data) < 2:
                     self.result_data = []
-                    csvreader = csv.reader(resultFile,delimiter=',')
-                    for row in csvreader:
-                        self.result_data.append(row)
-                self.ext_data()
+                    self.last_error = (
+                        self._extract_omc_error(stdout_text, stderr_text)
+                        or "Simulation failed without producing result rows."
+                    )
+                else:
+                    self.ext_data()
 
     def send_for_simulation_SM(self,unitop):
         self.result_data = []
@@ -413,7 +418,11 @@ class Flowsheet():
             mosFile.write('loadModel(Modelica);\n')
             mosFile.write('loadFile("package.mo");\n')
             mosFile.write('loadFile("Flowsheet.mo");\n')
-            mosFile.write(f'simulate(Simulator.{package_name}.{package_name}Simulation, outputFormat="csv", stopTime=1.0, numberOfIntervals=1);\n')
+            mosFile.write(
+                f'simulate(Simulator.{package_name}.{package_name}Simulation, '
+                'outputFormat="csv", stopTime=1.0, numberOfIntervals=1, '
+                'simflags="-nlssMaxDensity=0 -nls=hybrid");\n'
+            )
             mosFile.write('getErrorString();\n')
 
         # --- Ensure Flowsheet is listed in package.order ---
