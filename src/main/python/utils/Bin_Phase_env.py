@@ -24,6 +24,7 @@ parentPath = os.path.dirname(parent)
 sys.path.append(parentPath)
 
 from python.OMChem.Flowsheet import _normalize_compound_name
+from python.utils.work_dir import get_work_dir
 
 ui_dialog,_ = loadUiType(parentPath+'/ui/utils/Binary_Phase_Env.ui')
 pg.CONFIG_OPTIONS['crashWarning'] = False
@@ -192,7 +193,10 @@ class BinPhaseEnv(QWidget,ui_dialog):
             QMessageBox.warning(self, "Selection Required", "Please select a thermodynamic package.")
             return
 
-        self.sim_dir_path = os.path.abspath(os.path.join(parentPath, 'Simulator', 'Simulator'))
+        # Generated files go to a per-user temp folder; the library is loaded by absolute path
+        self.sim_dir_path = get_work_dir('binary_envelope')
+        package_mo_path = os.path.abspath(
+            os.path.join(parentPath, 'Simulator', 'Simulator', 'package.mo')).replace('\\', '/')
         self.Graphmo_path = os.path.join(self.sim_dir_path, 'Graph.mo')
         self.plot_mos_path = os.path.join(self.sim_dir_path, 'PlotGraph.mos')
         binary_envelopes_path = os.path.abspath(os.path.join(parentPath, 'Simulator', 'BinaryEnvelopes.mo'))
@@ -215,7 +219,7 @@ class BinPhaseEnv(QWidget,ui_dialog):
         mos_bin_path = binary_envelopes_path.replace('\\', '/')
         mos_code = (
             "loadModel(Modelica);\n"
-            "loadFile(\"package.mo\");\n"
+            f"loadFile(\"{package_mo_path}\");\n"
             f"loadFile(\"{mos_bin_path}\");\n"
             "loadFile(\"Graph.mo\");\n"
             "simulate(Simulator.Graph, outputFormat=\"csv\", stopTime=1.0, numberOfIntervals=1);\n"

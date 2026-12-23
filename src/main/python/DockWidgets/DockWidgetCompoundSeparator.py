@@ -140,6 +140,8 @@ class DockWidgetCompoundSeparator(BaseDockWidget,ui_dialog):
             if hasattr(self, 'check_and_rename_if_needed'):
                 if not self.check_and_rename_if_needed():
                     return
+            if not self.inputs_valid():
+                return
             self.dict=[]
 
             self.dict = [self.input_dict[0].isChecked(), self.input_dict[1].isChecked()]
@@ -151,8 +153,10 @@ class DockWidgetCompoundSeparator(BaseDockWidget,ui_dialog):
                     j += 1
                 else:
                     self.show_error()
+                    return
 
             self.obj.param_setter(self.dict)
+            self.mark_project_modified()
             print(f"[UI] Submit successful for {self.name}")
             if(self.isVisible()):
                  #added try block to safely handle the errors
@@ -164,5 +168,4 @@ class DockWidgetCompoundSeparator(BaseDockWidget,ui_dialog):
             self.hide()
 
         except Exception as e:
-            print(f"[UI] Submit failed for {self.name}: {e}")
-            print(e)
+            self.show_submit_error(e)

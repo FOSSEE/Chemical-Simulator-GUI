@@ -128,6 +128,8 @@ class DockWidgetCompressorExpander(BaseDockWidget,ui_dialog):
             if hasattr(self, 'check_and_rename_if_needed'):
                 if not self.check_and_rename_if_needed():
                     return
+            if not self.inputs_valid():
+                return
             self.dict={}
             for i in self.input_dict:
                 if (self.input_dict[i] == None):
@@ -144,6 +146,7 @@ class DockWidgetCompressorExpander(BaseDockWidget,ui_dialog):
                         break
             
             self.obj.param_setter(self.dict)
+            self.mark_project_modified()
             
             print(f"[UI] Submit successful for {self.name}")
 
@@ -163,8 +166,7 @@ class DockWidgetCompressorExpander(BaseDockWidget,ui_dialog):
             self.hide()
             
         except Exception as e:
-            print(f"[UI] Submit failed for {self.name}: {e}")
-            print(e)
+            self.show_submit_error(e)
 
     @staticmethod
     def show_result(lst):

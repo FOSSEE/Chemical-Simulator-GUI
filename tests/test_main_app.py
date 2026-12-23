@@ -10,8 +10,9 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(PROJECT_ROOT, 'src', 'main'))
 sys.path.insert(0, os.path.join(PROJECT_ROOT, 'src', 'main', 'python'))
 
-from PyQt5.QtWidgets import QApplication, QDialog
+from PyQt5.QtWidgets import QApplication, QDialog, QMessageBox
 from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt
+from PyQt5.QtGui import QCloseEvent
 
 app = QApplication.instance() or QApplication([])
 
@@ -100,10 +101,13 @@ class TestMainApp(unittest.TestCase):
     def test_simulation_methods(self):
         """Verify simulate method initiates container simulation."""
         self.main_app.container.simulate = MagicMock()
+        # simulate() runs container.simulate in a thread, so wait for it before checking the mock
         self.main_app.simulate("EQN")
+        self.main_app.thrd.join(timeout=5)
         self.main_app.container.simulate.assert_called_with("EQN")
 
         self.main_app.simulate("SM")
+        self.main_app.thrd.join(timeout=5)
         self.main_app.container.simulate.assert_called_with("SM")
 
     def test_component_palette_instantiation(self):
@@ -615,7 +619,9 @@ class TestMainAppNew(MainAppTestBase):
         self.assertEqual(dock_widget_lst, [])
         self.assertEqual(compound_selected, [])
         self.assertIsNone(self.main_app.component_offset)
-        self.assertEqual(self.main_app.windowTitle(), "Untitled - Chemical Simulator GUI")
+        self.assertEqual(self.main_app.windowTitle(), "Untitled[*] - Chemical Simulator GUI")
+        self.assertFalse(self.main_app.isWindowModified())
+        self.assertIsNone(self.main_app.last_saved_project)
         self.assertIn("New flowsheet is created", self.messages())
         # One snapshot of the empty canvas, so there is nothing to undo yet
         self.assertEqual(undo_manager.stack_size("Undo"), 1)
@@ -648,36 +654,97 @@ class TestMainAppNew(MainAppTestBase):
         mock_show.assert_called_once()
 
     def run_new_file(self, choice, save_result=True):
-        """Run new_file() with the Save / Don't Save / Cancel box answered by `choice`."""
-        with patch("mainApp.QMessageBox") as mock_box_cls, \
+        """Run new_file() on a modified project, answering the unsaved-changes box with `choice`."""
+        self.main_app.mark_modified()
+        with patch("mainApp.QMessageBox.question", return_value=choice) as mock_question, \
                 patch.object(self.main_app, "new") as mock_new, \
                 patch.object(self.main_app, "save", return_value=save_result) as mock_save:
-            box = mock_box_cls.return_value
-            buttons = {}
-            box.addButton.side_effect = lambda text, role: buttons.setdefault(text, MagicMock())
-            box.clickedButton.side_effect = lambda: buttons[choice]
             self.main_app.new_file()
+        mock_question.assert_called_once()
         return mock_new, mock_save
 
     def test_new_file_cancel_keeps_project(self):
-        mock_new, mock_save = self.run_new_file("Cancel")
+        mock_new, mock_save = self.run_new_file(QMessageBox.Cancel)
         mock_new.assert_not_called()
         mock_save.assert_not_called()
 
     def test_new_file_dont_save_starts_new_project(self):
-        mock_new, mock_save = self.run_new_file("Don't Save")
+        mock_new, mock_save = self.run_new_file(QMessageBox.Discard)
         mock_save.assert_not_called()
         mock_new.assert_called_once()
 
     def test_new_file_save_then_new(self):
-        mock_new, mock_save = self.run_new_file("Save")
+        mock_new, mock_save = self.run_new_file(QMessageBox.Save)
         mock_save.assert_called_once()
         mock_new.assert_called_once()
 
     def test_new_file_save_cancelled_keeps_project(self):
-        mock_new, mock_save = self.run_new_file("Save", save_result=False)
+        mock_new, mock_save = self.run_new_file(QMessageBox.Save, save_result=False)
         mock_save.assert_called_once()
         mock_new.assert_not_called()
+
+    def test_new_file_without_changes_does_not_ask(self):
+        with patch("mainApp.QMessageBox.question") as mock_question, \
+                patch.object(self.main_app, "new") as mock_new:
+            self.main_app.new_file()
+        mock_question.assert_not_called()
+        mock_new.assert_called_once()
+
+
+class TestMainAppUnsavedChanges(MainAppTestBase):
+
+    def test_starts_clean_with_untitled_title(self):
+        self.assertFalse(self.main_app.isWindowModified())
+        self.assertEqual(self.main_app.windowTitle(), "Untitled[*] - Chemical Simulator GUI")
+
+    def test_canvas_change_marks_project_modified(self):
+        self.main_app.component("Mixer")  # pushes an undo snapshot
+        self.assertTrue(self.main_app.isWindowModified())
+
+    def test_undo_and_redo_mark_project_modified(self):
+        self.main_app.component("Mixer")
+        self.main_app._set_project_title("plant")
+        self.main_app.undo()
+        self.assertTrue(self.main_app.isWindowModified())
+        self.main_app._set_project_title("plant")
+        self.main_app.redo()
+        self.assertTrue(self.main_app.isWindowModified())
+
+    def close_with(self, choice):
+        self.main_app.mark_modified()
+        event = QCloseEvent()
+        with patch("mainApp.QMessageBox.question", return_value=choice), \
+                patch.object(self.main_app, "save", return_value=False) as mock_save:
+            self.main_app.closeEvent(event)
+        return event, mock_save
+
+    def test_close_with_unsaved_changes_can_be_cancelled(self):
+        event, _ = self.close_with(QMessageBox.Cancel)
+        self.assertFalse(event.isAccepted())
+
+    def test_close_stays_open_when_save_is_cancelled(self):
+        event, mock_save = self.close_with(QMessageBox.Save)
+        mock_save.assert_called_once()
+        self.assertFalse(event.isAccepted())
+
+    def test_close_discarding_changes_closes(self):
+        event, _ = self.close_with(QMessageBox.Discard)
+        self.assertTrue(event.isAccepted())
+
+    def test_close_without_changes_does_not_ask(self):
+        event = QCloseEvent()
+        with patch("mainApp.QMessageBox.question") as mock_question:
+            self.main_app.closeEvent(event)
+        mock_question.assert_not_called()
+        self.assertTrue(event.isAccepted())
+
+    def test_open_from_menu_asks_first_and_can_be_cancelled(self):
+        self.main_app.mark_modified()
+        with patch("mainApp.QMessageBox.question", return_value=QMessageBox.Cancel), \
+                patch("mainApp.QFileDialog.getOpenFileName") as mock_dialog:
+            self.main_app.open()
+        mock_dialog.assert_not_called()
+        self.assertTrue(self.main_app.isWindowModified())
 
 
 # =============================================================================
@@ -763,10 +830,13 @@ class TestMainAppSaveOpen(MainAppTestBase):
         self.main_app.component("Heater")
         path = os.path.join(self.tmp_dir, "plant.sim").replace("\\", "/")
 
+        self.assertTrue(self.main_app.isWindowModified())
         self.assertTrue(self.save_to(path))
-        self.assertEqual(self.main_app.windowTitle(), "plant - Chemical Simulator GUI")
+        self.assertEqual(self.main_app.windowTitle(), "plant[*] - Chemical Simulator GUI")
+        self.assertFalse(self.main_app.isWindowModified())
         self.assertEqual(self.main_app.last_saved_project, path)
         self.assertTrue(all(op.saved for op in self.main_app.container.unit_operations))
+        self.assertIn(f"Project saved to {path}", self.messages())
 
         self.main_app.new()
         self.assertEqual(self.unit_names(), [])
@@ -774,7 +844,8 @@ class TestMainAppSaveOpen(MainAppTestBase):
         self.main_app.open(path)
 
         self.assertEqual(self.unit_names(), ["Heater1", "Mixer1"])
-        self.assertEqual(self.main_app.windowTitle(), "plant - Chemical Simulator GUI")
+        self.assertEqual(self.main_app.windowTitle(), "plant[*] - Chemical Simulator GUI")
+        self.assertFalse(self.main_app.isWindowModified())
         self.assertIn("Project plant loaded successfully.", self.messages())
         # History restarts at the opened state
         self.assertEqual(undo_manager.stack_size("Undo"), 1)
@@ -786,7 +857,39 @@ class TestMainAppSaveOpen(MainAppTestBase):
         op.saved = False
         self.assertFalse(self.save_to(""))
         self.assertFalse(op.saved)
-        self.assertFalse(hasattr(self.main_app, "last_saved_project"))
+        self.assertIsNone(self.main_app.last_saved_project)
+
+    def test_second_save_writes_without_asking(self):
+        path = os.path.join(self.tmp_dir, "plant.sim").replace("\\", "/")
+        self.save_to(path)
+        self.main_app.component("Mixer")
+
+        with patch("mainApp.QFileDialog.getSaveFileName") as mock_dialog:
+            self.assertTrue(self.main_app.save())
+        mock_dialog.assert_not_called()
+        self.assertFalse(self.main_app.isWindowModified())
+        with open(path, "rb") as f:
+            self.assertEqual(len(pickle.load(f)["items"]), 1)
+
+    def test_save_as_always_asks_for_a_name(self):
+        first = os.path.join(self.tmp_dir, "first.sim").replace("\\", "/")
+        second = os.path.join(self.tmp_dir, "second.sim").replace("\\", "/")
+        self.save_to(first)
+
+        with patch("mainApp.QFileDialog.getSaveFileName", return_value=(second, "")) as mock_dialog:
+            self.assertTrue(self.main_app.save_as())
+        self.assertEqual(mock_dialog.call_args.args[2], first)  # starts from the current file
+        self.assertEqual(self.main_app.last_saved_project, second)
+        self.assertTrue(os.path.exists(second))
+
+    def test_save_dialog_suggests_untitled_in_current_folder(self):
+        with patch("mainApp.QFileDialog.getSaveFileName", return_value=("", "")) as mock_dialog:
+            self.main_app.save()
+        self.assertEqual(os.path.basename(mock_dialog.call_args.args[2]), "untitled.sim")
+
+    def test_save_as_is_in_the_file_menu(self):
+        self.assertIn(self.main_app.actionSaveAs, self.main_app.menuFile.actions())
+        self.assertEqual(self.main_app.actionSaveAs.shortcut().toString(), "Ctrl+Shift+S")
 
     def test_save_when_canvas_cannot_be_captured(self):
         with patch.object(self.main_app.container.graphics, "save_canvas", return_value=None):

@@ -3,8 +3,10 @@ import pickle
 import copy
 import re
 
-_BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-UNDO_PATH = os.path.join(_BASE_DIR, "Simulator", "undo_redo")
+from python.utils.work_dir import get_work_dir
+
+# Per-process temp folder: no admin rights needed, and two open copies of the app keep separate histories
+UNDO_PATH = get_work_dir("undo_redo")
 
 _VALID_STACK_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 

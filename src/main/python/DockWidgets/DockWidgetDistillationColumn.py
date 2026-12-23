@@ -232,8 +232,7 @@ class DockWidgetDistillationColumn(BaseDockWidget, ui_dialog):
             self.hide()
             
         except Exception as e:
-            print(f"[UI] Submit failed for {self.name}: {e}")
-            print(e)
+            self.show_submit_error(e)
 
     def showStagewiseResults(self):
         self.stage_res_table.show()
