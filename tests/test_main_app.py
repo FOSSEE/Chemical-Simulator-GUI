@@ -101,10 +101,13 @@ class TestMainApp(unittest.TestCase):
     def test_simulation_methods(self):
         """Verify simulate method initiates container simulation."""
         self.main_app.container.simulate = MagicMock()
+        # simulate() runs container.simulate in a thread, so wait for it before checking the mock
         self.main_app.simulate("EQN")
+        self.main_app.thrd.join(timeout=5)
         self.main_app.container.simulate.assert_called_with("EQN")
 
         self.main_app.simulate("SM")
+        self.main_app.thrd.join(timeout=5)
         self.main_app.container.simulate.assert_called_with("SM")
 
     def test_component_palette_instantiation(self):
@@ -854,7 +857,39 @@ class TestMainAppSaveOpen(MainAppTestBase):
         op.saved = False
         self.assertFalse(self.save_to(""))
         self.assertFalse(op.saved)
-        self.assertFalse(hasattr(self.main_app, "last_saved_project"))
+        self.assertIsNone(self.main_app.last_saved_project)
+
+    def test_second_save_writes_without_asking(self):
+        path = os.path.join(self.tmp_dir, "plant.sim").replace("\\", "/")
+        self.save_to(path)
+        self.main_app.component("Mixer")
+
+        with patch("mainApp.QFileDialog.getSaveFileName") as mock_dialog:
+            self.assertTrue(self.main_app.save())
+        mock_dialog.assert_not_called()
+        self.assertFalse(self.main_app.isWindowModified())
+        with open(path, "rb") as f:
+            self.assertEqual(len(pickle.load(f)["items"]), 1)
+
+    def test_save_as_always_asks_for_a_name(self):
+        first = os.path.join(self.tmp_dir, "first.sim").replace("\\", "/")
+        second = os.path.join(self.tmp_dir, "second.sim").replace("\\", "/")
+        self.save_to(first)
+
+        with patch("mainApp.QFileDialog.getSaveFileName", return_value=(second, "")) as mock_dialog:
+            self.assertTrue(self.main_app.save_as())
+        self.assertEqual(mock_dialog.call_args.args[2], first)  # starts from the current file
+        self.assertEqual(self.main_app.last_saved_project, second)
+        self.assertTrue(os.path.exists(second))
+
+    def test_save_dialog_suggests_untitled_in_current_folder(self):
+        with patch("mainApp.QFileDialog.getSaveFileName", return_value=("", "")) as mock_dialog:
+            self.main_app.save()
+        self.assertEqual(os.path.basename(mock_dialog.call_args.args[2]), "untitled.sim")
+
+    def test_save_as_is_in_the_file_menu(self):
+        self.assertIn(self.main_app.actionSaveAs, self.main_app.menuFile.actions())
+        self.assertEqual(self.main_app.actionSaveAs.shortcut().toString(), "Ctrl+Shift+S")
 
     def test_save_when_canvas_cannot_be_captured(self):
         with patch.object(self.main_app.container.graphics, "save_canvas", return_value=None):

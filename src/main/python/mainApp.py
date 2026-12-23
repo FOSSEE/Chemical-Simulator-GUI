@@ -1086,13 +1086,16 @@ class MainApp(QMainWindow,ui):
             return False
         snapshot["result"] = self.container.result
 
-        file_format = 'sim'
-        initial_path = os.path.join(QDir.currentPath(), 'untitled.' + file_format)
-        file_name, _ = QFileDialog.getSaveFileName(self, "Save As",
-                                                  initial_path, "%s Files (*.%s);; All Files (*)" %
-                                                  (file_format.upper(), file_format))
-        if not file_name:
-            return False  # user cancelled the Save As dialog
+        # Ctrl+S writes straight to the current file; only ask for a name the first time or on Save As
+        file_name = getattr(self, "last_saved_project", None)
+        if save_as is True or not file_name:
+            initial_path = file_name or os.path.join(QDir.currentPath(), 'untitled.sim')
+            file_name, _ = QFileDialog.getSaveFileName(self, "Save As", initial_path,
+                                                      "SIM Files (*.sim);; All Files (*)")
+            if not file_name:
+                return False  # user cancelled the Save As dialog
+
+        # Write to a temp file first so a failed save never corrupts an existing project
         tmp_path = None
         try:
             target_dir = os.path.dirname(os.path.abspath(file_name))
@@ -1103,13 +1106,6 @@ class MainApp(QMainWindow,ui):
                 os.fsync(f.fileno())
             os.replace(tmp_path, file_name)
             tmp_path = None
-            for i in self.container.unit_operations:
-                i.saved = True
-            self.last_saved_project = file_name
-            fileName = os.path.splitext(os.path.basename(file_name))[0]
-            self.setWindowTitle(fileName+' - Chemical Simulator GUI')
-            return True
-
         except Exception as e:
             if tmp_path and os.path.exists(tmp_path):
                 try:
