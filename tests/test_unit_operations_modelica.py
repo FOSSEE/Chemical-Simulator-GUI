@@ -141,7 +141,8 @@ class TestFlowsheetInitialize(_CompoundsMixin, unittest.TestCase):
         column = DistillationColumn()
         column.variables['InT_s']['value'] = [6]
         text = column.OM_Flowsheet_Initialize()
-        for model in ('Condenser', 'Tray', 'Reboiler', f'distCol{column.count}'):
+        for model in (f'Condenser{column.count}', f'Tray{column.count}',
+                      f'Reboiler{column.count}', f'distCol{column.count}'):
             self.assertIn(f'model {model}\n', text)
             self.assertIn(f'end {model};\n', text)
         self.assertTrue(text.endswith(
@@ -315,8 +316,8 @@ class TestDistillationColumn(_CompoundsMixin, unittest.TestCase):
         cases = {
             'Product Molar Flow   (mol/s)': 'D.F_p[1] = 10;\n',
             'Temperature  (K)': 'D.T = 10;\n',
-            'Compound Molar Fraction': 'D.x_pc[1,:2] = 10;\n',
-            'Compound Molar Flow    (mol/s)': 'D.F_pc[1,:2] = 10;\n',
+            'Compound Molar Fraction': 'D.x_pc[1,2] = 10;\n',
+            'Compound Molar Flow    (mol/s)': 'D.F_pc[1,2] = 10;\n',
         }
         for spec, expected in cases.items():
             with self.subTest(spec=spec):
@@ -325,8 +326,8 @@ class TestDistillationColumn(_CompoundsMixin, unittest.TestCase):
     def test_reboiler_specs(self):
         cases = {
             'Product Molar Flow   (mol/s)': 'B.F_p[1] = 4;\n',
-            'Compound Molar Fraction': 'B.x_pc[1,:1] = 4;\n',
-            'Compound Molar Flow    (mol/s)': 'B.F_pc[1,:1] = 4;\n',
+            'Compound Molar Fraction': 'B.x_pc[1,1] = 4;\n',
+            'Compound Molar Flow    (mol/s)': 'B.F_pc[1,1] = 4;\n',
         }
         for spec, expected in cases.items():
             with self.subTest(spec=spec):
