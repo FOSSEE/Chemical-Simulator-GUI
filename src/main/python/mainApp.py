@@ -6,6 +6,16 @@ import html
 import ctypes
 import sys
 import datetime
+
+import builtins as _builtins
+_DBG_ENABLED = os.environ.get("CHEMSIM_DEBUG") == "1"
+_orig_print = _builtins.print
+def _gated_print(*args, **kwargs):
+    if args and isinstance(args[0], str) and args[0].startswith("[DEBUG"):
+        if not _DBG_ENABLED:
+            return
+    _orig_print(*args, **kwargs)
+print = _gated_print
 from functools import partial
 import pyuac
 import warnings
@@ -109,6 +119,72 @@ class DropFilter(QObject):
 '''
     MainApp class is responsible for all the main App Ui operations
 '''
+class _ComponentTooltipPopup(QLabel):
+    def __init__(self):
+        super().__init__(None, Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setWordWrap(True)
+        self.setMaximumWidth(340)
+        self.setStyleSheet(
+            "QLabel {"
+            "  background-color: #0F172A;"
+            "  color: #F8FAFC;"
+            "  border: 1px solid #38BDF8;"
+            "  border-radius: 6px;"
+            "  padding: 8px 12px;"
+            "  font: 9pt 'Segoe UI';"
+            "}"
+        )
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(250)
+        self._timer.timeout.connect(self._reveal)
+        self._target = None
+        self._text = ""
+
+    def arm(self, widget, text):
+        if not text:
+            return
+        self._target = widget
+        self._text = text
+        self._timer.start()
+
+    def disarm(self):
+        self._timer.stop()
+        self._target = None
+        self.hide()
+
+    def _reveal(self):
+        w = self._target
+        if w is None or not w.isVisible():
+            return
+        self.setText(self._text)
+        self.adjustSize()
+        top_left = w.mapToGlobal(QPoint(0, 0))
+        x = top_left.x() - self.width() - 10
+        if x < 8:
+            x = top_left.x() + w.width() + 10
+        y = top_left.y()
+        self.move(x, y)
+        self.show()
+        self.raise_()
+
+
+class _ComponentTooltipFilter(QObject):
+    def __init__(self, popup):
+        super().__init__(popup)
+        self.popup = popup
+
+    def eventFilter(self, obj, event):
+        t = event.type()
+        if t == QEvent.Enter:
+            self.popup.arm(obj, obj.property("_tip_text") or "")
+        elif t in (QEvent.Leave, QEvent.MouseButtonPress, QEvent.Hide, QEvent.Wheel):
+            self.popup.disarm()
+        return False
+
+
 class MainApp(QMainWindow,ui):
     closed = pyqtSignal()
     global compound_selected
@@ -251,6 +327,7 @@ class MainApp(QMainWindow,ui):
         self.menu_bar()
 
         self.button_handler()
+        self._polish_toolbar_and_dock_ux()
         self.comp.show()
         self.comp.raise_()          # Bring to front
         self.comp.activateWindow()
@@ -263,7 +340,69 @@ class MainApp(QMainWindow,ui):
             push('Undo', initial_snapshot)
         self._update_undo_redo_actions()
 
+
+    def _polish_toolbar_and_dock_ux(self):
+        # Style tooltips globally so hovering any toolbar icon shows name + capability
+        app = QApplication.instance()
+        if app is not None:
+            pass
+
+        action_meta = {
+            "actionNew": ("New", "New Flowsheet — Start a blank simulation canvas and clear existing units."),
+            "actionOpen": ("Open", "Open Project — Load a saved .sim flowsheet from disk."),
+            "actionSave": ("Save", "Save Project — Save the current flowsheet and compounds to disk."),
+            "actionUndo": ("Undo", "Undo — Revert the last canvas or component change."),
+            "actionRedo": ("Redo", "Redo — Reapply the previously undone change."),
+            "actionZoomIn": ("Zoom In", "Zoom In — Magnify the flowsheet canvas."),
+            "actionZoomOut": ("Zoom Out", "Zoom Out — Zoom out to inspect more of the flowsheet."),
+            "actionResetZoom": ("Reset", "Reset Zoom — Restore default canvas scale and framing."),
+            "actionEquationOriented": ("EQ", "EQ Solver — Run equation-oriented simulation calculations."),
+            "actionSequentialMode": ("SQ", "SQ Solver — Run sequential-modular simulation calculations."),
+            "actionTerminate": ("Stop", "Stop / Terminate — Halt an active simulation run."),
+            "actionSelectCompounds": ("Compounds", "Compound Selector — Search, filter, and add chemical compounds."),
+            "actionViewComponentSelector": ("Components", "Components Panel — Toggle the unit-operations dock."),
+            "actionViewMessageBrowser": ("Messages", "Message Browser — Toggle the simulation log dock."),
+            "actionBinaryPhaseEnvelope": ("Phase Env.", "Binary Phase Envelope — Plot VLE/phase envelope for selected compounds."),
+        }
+
+        for tb in self.findChildren(QToolBar):
+            tb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            for act in tb.actions():
+                name = act.objectName() or ""
+                if name in action_meta:
+                    label, tip = action_meta[name]
+                    if label not in ("EQ", "SQ"):
+                        act.setText(label)
+                    act.setToolTip(tip)
+                    act.setStatusTip(tip)
+                elif act.text() and not act.toolTip():
+                    act.setToolTip(f"{act.text()} — Execute {act.text().lower()} action.")
+
+                btn = tb.widgetForAction(act)
+                if btn is not None:
+                    if name in action_meta:
+                        _, tip = action_meta[name]
+                        btn.setToolTip(tip)
+                    elif act.toolTip():
+                        btn.setToolTip(act.toolTip())
+
+    def _apply_component_dock_spacing(self):
+        dock = getattr(self, "dockWidget", None)
+        if dock is None:
+            return
+        dock.setMinimumWidth(240)
+        widget = dock.widget()
+        if widget is not None:
+            layout = widget.layout()
+            if layout is not None:
+                layout.setContentsMargins(4, 4, 6, 10)
+                layout.setSpacing(3)
+            for area in widget.findChildren(QScrollArea):
+                area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+                area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+
     def _build_component_selector(self):
+        self._apply_component_dock_spacing()
         """Rebuild the Component Selector dock with collapse/expand toggle."""
         ACCENT       = '#0a84ff'
         ACCENT_LIGHT = '#3d9fff'
@@ -273,8 +412,8 @@ class MainApp(QMainWindow,ui):
         BTN_BORDER   = '#e0e0e0'
         TEXT         = '#333333'
         ICON_SIZE    = 30
-        BTN_HEIGHT   = 50
-        HEADER_HEIGHT = 30
+        BTN_HEIGHT   = 44
+        HEADER_HEIGHT = 26
 
         icons_base = os.path.join(parentPath, 'resources', 'base', 'icons')
 
@@ -472,7 +611,7 @@ class MainApp(QMainWindow,ui):
     def _toggle_component_panel(self):
         """Collapse to icon-only (48px) or expand to full text (240px)."""
         COLLAPSED_W = 48
-        EXPANDED_W  = 240
+        EXPANDED_W  = 268
 
         if not self._panel_collapsed:
             # ── Collapse ──
@@ -601,6 +740,14 @@ class MainApp(QMainWindow,ui):
         self.pushButton_26.setToolTip("Separates mixtures into products based on volatility differences using vapor–liquid equilibrium.")
         self.pushButton_18.setToolTip("Performs approximate distillation using shortcut (simplified) column calculations.")
 
+        self._tip_popup = _ComponentTooltipPopup()
+        self._tip_filter = _ComponentTooltipFilter(self._tip_popup)
+        for btn in button_to_type:
+            tip = btn.toolTip()
+            btn.setProperty("_tip_text", tip)
+            btn.setToolTip("")
+            btn.installEventFilter(self._tip_filter)
+
         # --- Install Filters and Connect Clicks ---
         for btn, comp_type in button_to_type.items():
             # Support clicking
@@ -651,7 +798,7 @@ class MainApp(QMainWindow,ui):
     '''
     def current_time(self):
         now = datetime.datetime.now()
-        time = str(now.hour) + ":" + str(now.minute) + ":" +str(now.second)
+        time = now.strftime("%H:%M:%S")
         return time
 
     '''
@@ -775,11 +922,18 @@ class MainApp(QMainWindow,ui):
         if not isinstance(pos, QPointF):
             pos = None
 
-        # --- Step 1: Check compound selection ---
+        # --- Step 1: Check compound selection (sync with selector state if needed) ---
+        selected_ui = getattr(self.comp, "selected_names_list", []) or []
+        if not self.comp.is_compound_selected() and selected_ui:
+            compound_selected[:] = [
+                n if n.endswith("(chemsep)") else f"{n}(chemsep)" for n in selected_ui
+            ]
         if not self.comp.is_compound_selected():
             print("[DEBUG] No compounds selected.")
             QMessageBox.about(self, 'Important', "Please Select Compounds first")
             self.comp.show()
+            self.comp.raise_()
+            self.comp.activateWindow()
             return
 
         self.type = unit_operation_type

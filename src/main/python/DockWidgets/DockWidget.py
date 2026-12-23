@@ -32,6 +32,19 @@ def debug_parent_thread(widget, location):
         f"Current matches Widget: {current_thread == widget_thread}"
     )
 
+PRIMARY_BUTTON_QSS = (
+    "QPushButton { background: #2563EB; color: white; border: none; border-radius: 6px; padding: 6px 16px; font-weight: 600; }"
+    "QPushButton:hover { background: #1D4ED8; }"
+    "QPushButton:pressed { background: #1E40AF; }"
+    "QPushButton:disabled { background: #94A3B8; color: #F8FAFC; }"
+)
+SECONDARY_BUTTON_QSS = (
+    "QPushButton { background: #F1F5F9; color: #334155; border: 1px solid #CBD5E1; border-radius: 5px; padding: 5px 12px; }"
+    "QPushButton:hover { background: #E2E8F0; }"
+    "QPushButton:disabled { color: #94A3B8; }"
+)
+
+
 class BaseDockWidget(QDockWidget):
     """
     Base class for all DockWidgets in the application.
@@ -62,6 +75,18 @@ class BaseDockWidget(QDockWidget):
         except Exception:
             pass
 
+    def _apply_unified_button_styles(self):
+        """Submit -> primary (#2563EB); Normalize/Equalize -> secondary.
+        Buttons with their own stylesheet are left alone;"""
+        for btn in self.findChildren(QPushButton):
+            if btn.styleSheet():
+                continue
+            label = (btn.text() or "").strip().lower()
+            if label == "submit":
+                btn.setStyleSheet(PRIMARY_BUTTON_QSS)
+            elif label in ("normalize", "equalize"):
+                btn.setStyleSheet(SECONDARY_BUTTON_QSS)
+
     def showEvent(self, event):
         super().showEvent(event)
 
@@ -73,6 +98,7 @@ class BaseDockWidget(QDockWidget):
             self.le_name.setText(curr_name)
 
         self.refresh_connections()
+        self._apply_unified_button_styles()
 
         QTimer.singleShot(0, self._autosize)
 
@@ -93,8 +119,9 @@ class BaseDockWidget(QDockWidget):
 
             screen = QApplication.primaryScreen().availableGeometry()
 
+            min_w = max(250, self.minimumWidth())
             desired_w = min(
-                max(250, hint.width() + 30),
+                max(min_w, hint.width() + 30),
                 int(screen.width() * 0.4)
             )
 
@@ -244,6 +271,8 @@ class BaseDockWidget(QDockWidget):
                 )
 
                 btn = QPushButton("Disconnect")
+                btn.setMinimumWidth(88)
+                btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
                 btn.setEnabled(connected)
 
                 btn.clicked.connect(
@@ -254,9 +283,12 @@ class BaseDockWidget(QDockWidget):
                         ) if l is not None else None
                 )
 
+                combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
                 row = QHBoxLayout()
-                row.addWidget(combo)
-                row.addWidget(btn)
+                row.setContentsMargins(0, 2, 4, 2)
+                row.setSpacing(6)
+                row.addWidget(combo, 1)
+                row.addWidget(btn, 0)
 
                 layout.addRow(f"{label} {i}:", row)
 
@@ -923,3 +955,23 @@ class DockWidget(BaseDockWidget,ui_dialog):
             print(f"[UI] Submit failed for {self.name}: {e}")
             print(e)
             # moved the function to BaseDockWidget classf.setMinimumSize(250, 200)
+
+def style_dock_buttons(dock_widget):
+    if dock_widget is None:
+        return
+    if "distillation" in dock_widget.__class__.__name__.lower():
+        return
+    try:
+        from PyQt5.QtWidgets import QPushButton
+    except Exception:
+        return
+    for attr in ("btn", "submit_btn", "pushButton_2"):
+        w = getattr(dock_widget, attr, None)
+        if isinstance(w, QPushButton):
+            w.setStyleSheet('QPushButton {  background-color: #2563EB;  color: #FFFFFF;  border: none;  border-radius: 6px;  padding: 6px 18px;  font-weight: 600;}QPushButton:hover { background-color: #1D4ED8; }QPushButton:pressed { background-color: #1E40AF; }QPushButton:disabled { background-color: #94A3B8; color: #F8FAFC; }')
+    for w in dock_widget.findChildren(QPushButton):
+        label = (w.text() or "").strip().lower()
+        if label == "submit":
+            w.setStyleSheet('QPushButton {  background-color: #2563EB;  color: #FFFFFF;  border: none;  border-radius: 6px;  padding: 6px 18px;  font-weight: 600;}QPushButton:hover { background-color: #1D4ED8; }QPushButton:pressed { background-color: #1E40AF; }QPushButton:disabled { background-color: #94A3B8; color: #F8FAFC; }')
+        elif label in ("equalize", "normalize"):
+            w.setStyleSheet('QPushButton {  background-color: #FFFFFF;  color: #1E293B;  border: 1px solid #CBD5E1;  border-radius: 6px;  padding: 6px 14px;  font-weight: 500;}QPushButton:hover { background-color: #F1F5F9; }')

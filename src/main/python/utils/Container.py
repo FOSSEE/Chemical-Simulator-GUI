@@ -58,7 +58,7 @@ class Container(QObject):
     # ----------------- Utility -----------------
     def current_time(self):
         now = datetime.datetime.now()
-        return f"{now.hour}:{now.minute}:{now.second}"
+        return f"{now.hour}:{now.minute}:{now.second:02d}"
 
     def invalidate_simulation_state(self):
         """
