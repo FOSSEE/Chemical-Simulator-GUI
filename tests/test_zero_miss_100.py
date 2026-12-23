@@ -188,7 +188,9 @@ class TestZeroMiss100(unittest.TestCase):
 
         dc = DistillationColumn(); dc.name = "DC_Z"
         dw_dc = DockWidgetDistillationColumn(dc.name, dc.type, dc, self.container)
-        dw_dc.show(); dw_dc.container = object(); dw_dc.param()
+        dw_dc.show(); dw_dc.container = object()
+        with patch("python.DockWidgets.DockWidgetDistillationColumn.QMessageBox.warning"):
+            dw_dc.param()
 
         mx = Mixer(); mx.name = "MX_Z"
         dw_mx = DockWidgetMixer(mx.name, mx.type, mx, self.container)
