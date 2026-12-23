@@ -1,3 +1,4 @@
+import re
 import os, sys
 current = os.path.dirname(os.path.realpath(__file__))
 parent = os.path.dirname(current)
@@ -43,11 +44,18 @@ class AmountsHeaderResizeFilter(QObject):
 
         return False
 
+def _strip_chemsep_suffix(label: str) -> str:
+    if not label:
+        return ""
+    return re.sub(r"\s*\(chemsep\)", "", str(label), flags=re.IGNORECASE).strip()
+
+
 class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
 
     def __init__(self, name, comptype, obj, container, parent=None):
         BaseDockWidget.__init__(self, parent)
         self.setupUi(self)
+        QTimer.singleShot(0, self._polish_material_stream_ux)
         self.setWindowTitle(obj.name)
 
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -120,30 +128,50 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
         # --- Place all Input Data controls directly in the tab ---
         # No inner QScrollArea: the controls live straight in the tab's layout
         # so they always fill the whole panel instead of a small sub-region.
-        widgets_to_move = []
-        widgets_to_move.append(self.setup_name_editor())
-        if hasattr(self, 'groupBox'): widgets_to_move.append(self.groupBox)
-        if hasattr(self, 'groupBox_2'): widgets_to_move.append(self.groupBox_2)
-        if hasattr(self, 'groupBox_3'): widgets_to_move.append(self.groupBox_3)
-        if hasattr(self, 'pushButton_2'): widgets_to_move.append(self.pushButton_2)
-        widgets_to_move.append(self.btn_normalize)
-        widgets_to_move.append(self.btn_equalize)
-
         # Clear whatever the .ui left in the Input Data tab layout.
         while self.verticalLayout_5.count():
             item = self.verticalLayout_5.takeAt(0)
             if item.widget():
                 item.widget().setParent(None)
 
-        # The .ui pins this layout to QLayout::SetFixedSize, which clamps the
-        # content to a tiny fixed region. Let it follow the panel size instead.
         self.verticalLayout_5.setSizeConstraint(QLayout.SetDefaultConstraint)
         self.verticalLayout_5.setContentsMargins(8, 8, 8, 8)
         self.verticalLayout_5.setSpacing(8)
-        for w in widgets_to_move:
-            w.setParent(None)
-            self.verticalLayout_5.addWidget(w)
-        # Stretch keeps controls anchored at the top when the panel is tall.
+
+        name_editor = self.setup_name_editor()
+        name_editor.setParent(None)
+        self.verticalLayout_5.addWidget(name_editor)
+
+        if hasattr(self, 'groupBox'):
+            self.groupBox.setParent(None)
+            self.verticalLayout_5.addWidget(self.groupBox)
+
+        if hasattr(self, 'groupBox_2'):
+            self.groupBox_2.setParent(None)
+            self.verticalLayout_5.addWidget(self.groupBox_2)
+
+        # Group Normalize & Equalize side-by-side directly beneath Mole Fractions
+        frac_btn_row = QHBoxLayout()
+        frac_btn_row.setContentsMargins(0, 0, 0, 0)
+        frac_btn_row.setSpacing(6)
+        self.btn_normalize.setParent(None)
+        self.btn_equalize.setParent(None)
+        frac_btn_row.addWidget(self.btn_normalize)
+        frac_btn_row.addWidget(self.btn_equalize)
+        self.verticalLayout_5.addLayout(frac_btn_row)
+
+        if hasattr(self, 'groupBox_3'):
+            self.groupBox_3.setParent(None)
+            self.verticalLayout_5.addWidget(self.groupBox_3)
+
+        if hasattr(self, 'pushButton_2'):
+            self.pushButton_2.setParent(None)
+            submit_row = QHBoxLayout()
+            submit_row.setContentsMargins(0, 4, 0, 0)
+            submit_row.addStretch(1)
+            submit_row.addWidget(self.pushButton_2)
+            self.verticalLayout_5.addLayout(submit_row)
+
         self.verticalLayout_5.addStretch()
 
         QWIDGETSIZE_MAX = 16777215
@@ -226,7 +254,7 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
                             l = QLineEdit()
                         l.setFixedWidth(100)
                         self.input_dict[i] = "x_pc"
-                        lay.addWidget(QLabel(str(compound_selected[j]) + ":"), j, 0, alignment=Qt.AlignLeft)
+                        lay.addWidget(QLabel(_strip_chemsep_suffix(compound_selected[j]) + ":"), j, 0, alignment=Qt.AlignLeft)
                         lay.addWidget(l, j, 1, alignment=Qt.AlignCenter)
                         self.x_pclist.append(l)
                     self.comp_gb.setLayout(lay)
@@ -242,7 +270,7 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
                     if i != 'MolFlow':
                         lay.addWidget(QLabel(self.obj.variables[i]['name'] + ":"), 0, 0, alignment=Qt.AlignLeft)
                     else:
-                        lay.addWidget(QLabel(i + ":"), 0, 0, alignment=Qt.AlignLeft)
+                        lay.addWidget(QLabel("Mol Flow:" if i == "MolFlow" else i + ":"), 0, 0, alignment=Qt.AlignLeft)
                     lay.addWidget(l, 0, 1, alignment=Qt.AlignCenter)
                     if i != 'MolFlow':
                         lay.addWidget(QLabel(self.obj.variables[i]['unit']), 0, 2, alignment=Qt.AlignLeft)
@@ -263,7 +291,7 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
             lay = QGridLayout()
             for j in range(noc):
                 l = QLineEdit()
-                lay.addWidget(QLabel(str(compound_selected[j]) + ":"), j, 0, alignment=Qt.AlignLeft)
+                lay.addWidget(QLabel(_strip_chemsep_suffix(compound_selected[j]) + ":"), j, 0, alignment=Qt.AlignLeft)
                 lay.addWidget(l, j, 1, alignment=Qt.AlignCenter)
                 self.x_pclist.append(l)
             self.comp_gb.setLayout(lay)
@@ -629,10 +657,32 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
 
             row_pos = table.rowCount()
             table.insertRow(row_pos)
-            table.setItem(row_pos, 0, QTableWidgetItem(str(compound)))
+            table.setItem(row_pos, 0, QTableWidgetItem(_strip_chemsep_suffix(compound)))
             table.setItem(row_pos, 1, QTableWidgetItem(format_result(value)))
 
             if show_unit:
                 table.setItem(row_pos, 2, QTableWidgetItem(str(unit)))
 
         DockWidgetMaterialStream._enable_column_resize_for_table(table)
+
+    def _polish_material_stream_ux(self):
+        for lbl in self.findChildren(QLabel):
+            txt = lbl.text()
+            if "(chemsep)" in txt.lower():
+                lbl.setText(_strip_chemsep_suffix(txt))
+            elif txt.strip() == "Mode :":
+                lbl.setText("Mode:")
+            elif txt.strip() == "MolFlow:":
+                lbl.setText("Mol Flow:")
+        if hasattr(self, "pushButton_2"):
+            self.pushButton_2.setMinimumWidth(110)
+            self.pushButton_2.setStyleSheet(
+                "QPushButton { background: #2563EB; color: white; border: none; border-radius: 6px; padding: 6px 18px; font-weight: 600; }"
+                "QPushButton:hover { background: #1D4ED8; }"
+            )
+        for btn in (getattr(self, "btn_normalize", None), getattr(self, "btn_equalize", None)):
+            if btn is not None:
+                btn.setStyleSheet(
+                    "QPushButton { background: #F1F5F9; color: #334155; border: 1px solid #CBD5E1; border-radius: 5px; padding: 5px 12px; }"
+                    "QPushButton:hover { background: #E2E8F0; }"
+                )

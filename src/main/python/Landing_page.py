@@ -14,7 +14,7 @@ from PyQt5.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QFileDialog, QMessageBox, QGraphicsDropShadowEffect
 )
-from PyQt5.QtGui import QPainter, QPen, QPainterPath, QIcon
+from PyQt5.QtGui import QPainter, QPen, QPainterPath, QIcon, QRadialGradient
 from PyQt5.QtWidgets import QGraphicsView
 from PyQt5.QtGui import QFont, QPalette, QColor, QLinearGradient, QBrush
 from PyQt5.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve, QPointF, QRectF
@@ -40,6 +40,25 @@ class LandingPage(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Chemical Simulator GUI")
+
+        self._doodle_phase = 0.0
+        self._doodles = [
+            (0.08, 0.18, 24, "hex", 0.004, 8.0),
+            (0.18, 0.46, 18, "flask", -0.003, 10.0),
+            (0.13, 0.78, 22, "atom", 0.005, 7.0),
+            (0.28, 0.12, 16, "bond", -0.004, 6.0),
+            (0.32, 0.88, 20, "hex", 0.003, 9.0),
+            (0.50, 0.09, 17, "bond", 0.0035, 5.0),
+            (0.68, 0.14, 21, "atom", -0.004, 8.0),
+            (0.86, 0.22, 26, "flask", 0.003, 10.0),
+            (0.91, 0.52, 20, "hex", -0.0035, 9.0),
+            (0.81, 0.78, 24, "hex", 0.004, 8.0),
+            (0.69, 0.89, 18, "atom", -0.003, 7.0),
+            (0.46, 0.91, 16, "bond", 0.004, 6.0),
+        ]
+        self._doodle_timer = QTimer(self)
+        self._doodle_timer.timeout.connect(self._tick_doodles)
+        self._doodle_timer.start(45)
 
         icon_path = os.path.join(os.path.dirname(__file__), "..", "ui", "icons", "app_icon.png")
         ico_path = os.path.join(os.path.dirname(__file__), "..", "ui", "icons", "app_icon.ico")
@@ -109,17 +128,91 @@ class LandingPage(QWidget):
         painter.drawEllipse(int(bx + 6), int(by - 6), 12, 12)
         painter.drawLine(int(bx - 4), int(by), int(bx + 6), int(by))
 
+
+    def _tick_doodles(self):
+        self._doodle_phase += 0.035
+        self.update()
+
+    def _draw_ambient_circles(self, painter):
+        w, h = self.width(), self.height()
+        r = min(w, h) * 0.25
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setPen(Qt.NoPen)
+
+        # Left circle behind upper-middle button stack
+        painter.setBrush(QBrush(QColor(255, 255, 255, 16)))
+        painter.drawEllipse(QPointF(w * 0.30, h * 0.42), r, r)
+
+        # Right circle behind lower button stack
+        painter.setBrush(QBrush(QColor(160, 190, 218, 18)))
+        painter.drawEllipse(QPointF(w * 0.74, h * 0.65), r * 0.96, r * 0.96)
+        painter.restore()
+    def _draw_chemistry_doodles(self, painter):
+        import math
+        if not hasattr(self, "_doodles"):
+            return
+        w, h = self.width(), self.height()
+        painter.save()
+        painter.setPen(QPen(QColor(160, 190, 218, 58), 1.6))
+        painter.setBrush(Qt.NoBrush)
+        for idx, (rx, ry, size, kind, speed, amp) in enumerate(self._doodles):
+            phase = self._doodle_phase * (1.0 if speed >= 0 else -1.0) + idx * 0.7
+            cx = w * rx + math.cos(phase) * amp
+            cy = h * ry + math.sin(phase * 1.2) * amp
+            painter.save()
+            painter.translate(cx, cy)
+            painter.rotate(math.sin(phase * 0.6) * 14.0)
+            if kind == "hex":
+                path = QPainterPath()
+                for i in range(6):
+                    ang = math.radians(i * 60)
+                    px, py = size * math.cos(ang), size * math.sin(ang)
+                    path.moveTo(px, py) if i == 0 else path.lineTo(px, py)
+                path.closeSubpath()
+                painter.drawPath(path)
+                inner = size * 0.52
+                ipath = QPainterPath()
+                for i in range(6):
+                    ang = math.radians(i * 60 + 30)
+                    px, py = inner * math.cos(ang), inner * math.sin(ang)
+                    ipath.moveTo(px, py) if i == 0 else ipath.lineTo(px, py)
+                ipath.closeSubpath()
+                painter.drawPath(ipath)
+            elif kind == "flask":
+                path = QPainterPath()
+                path.moveTo(-size * 0.25, -size); path.lineTo(size * 0.25, -size)
+                path.moveTo(0, -size); path.lineTo(0, -size * 0.35)
+                path.lineTo(-size * 0.85, size * 0.85); path.lineTo(size * 0.85, size * 0.85)
+                path.closeSubpath()
+                painter.drawPath(path)
+            elif kind == "atom":
+                for rot in (0, 60, -60):
+                    painter.save()
+                    painter.rotate(rot)
+                    painter.drawEllipse(QPointF(0, 0), size * 1.05, size * 0.38)
+                    painter.restore()
+                painter.drawEllipse(QPointF(0, 0), 3.0, 3.0)
+            else:
+                painter.drawEllipse(QPointF(-size * 0.55, 0), size * 0.32, size * 0.32)
+                painter.drawEllipse(QPointF(size * 0.55, 0), size * 0.32, size * 0.32)
+                painter.drawLine(QPointF(-size * 0.23, 0), QPointF(size * 0.23, 0))
+            painter.restore()
+        painter.restore()
+
     def paintEvent(self, event):
-        self._draw_chemistry_doodles(painter)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
+        self._draw_chemistry_doodles(painter)
 
         # bg colour 
         gradient = QLinearGradient(0, 0, self.width(), self.height())
-        gradient.setColorAt(0.0, QColor("#211410"))  # Deep Cocoa
-        gradient.setColorAt(0.55, QColor("#34211B"))  # Schokobraun
-        gradient.setColorAt(1.0, QColor("#493938"))  # Warm Slate Cocoa
+        gradient.setColorAt(0.0, QColor("#211410"))
+        gradient.setColorAt(0.55, QColor("#34211B"))
+        gradient.setColorAt(1.0, QColor("#493938"))
         painter.fillRect(self.rect(), QBrush(gradient))
+        self._draw_ambient_circles(painter)
+        self._draw_chemistry_doodles(painter)
 
         # grid design
         grid_pen = QPen(QColor(255, 255, 255, 10), 1, Qt.DashLine)

@@ -6,6 +6,16 @@ import html
 import ctypes
 import sys
 import datetime
+
+import builtins as _builtins
+_DBG_ENABLED = os.environ.get("CHEMSIM_DEBUG") == "1"
+_orig_print = _builtins.print
+def _gated_print(*args, **kwargs):
+    if args and isinstance(args[0], str) and args[0].startswith("[DEBUG"):
+        if not _DBG_ENABLED:
+            return
+    _orig_print(*args, **kwargs)
+print = _gated_print
 from functools import partial
 import pyuac
 import warnings
@@ -240,7 +250,7 @@ class MainApp(QMainWindow,ui):
         self.addDockWidget(Qt.RightDockWidgetArea, self.dockWidget)
         # Pin dock width AFTER addDockWidget — this is the only point where it sticks.
         # setFixedWidth before addDockWidget gets overridden by Qt's layout engine.
-        self.dockWidget.setFixedWidth(240)
+        self.dockWidget.setFixedWidth(268)
         self.addDockWidget(Qt.BottomDockWidgetArea, self.dockWidget_2)
 
         # Set initial dock sizes after the window has been shown
@@ -251,6 +261,7 @@ class MainApp(QMainWindow,ui):
         self.menu_bar()
 
         self.button_handler()
+        self._polish_toolbar_and_dock_ux()
         self.comp.show()
         self.comp.raise_()          # Bring to front
         self.comp.activateWindow()
@@ -263,7 +274,81 @@ class MainApp(QMainWindow,ui):
             push('Undo', initial_snapshot)
         self._update_undo_redo_actions()
 
+
+    def _polish_toolbar_and_dock_ux(self):
+        # Style tooltips globally so hovering any toolbar icon shows name + capability
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(
+                app.styleSheet()
+                + """
+                QToolTip {
+                    background-color: #1E293B;
+                    color: #F8FAFC;
+                    border: 1px solid #64748B;
+                    border-radius: 6px;
+                    padding: 6px 10px;
+                    font: 9pt 'Segoe UI';
+                }
+                """
+            )
+
+        action_meta = {
+            "actionNew": ("New", "New Flowsheet — Start a blank simulation canvas and clear existing units."),
+            "actionOpen": ("Open", "Open Project — Load a saved .sim flowsheet from disk."),
+            "actionSave": ("Save", "Save Project — Save the current flowsheet and compounds to disk."),
+            "actionUndo": ("Undo", "Undo — Revert the last canvas or component change."),
+            "actionRedo": ("Redo", "Redo — Reapply the previously undone change."),
+            "actionZoomIn": ("Zoom In", "Zoom In — Magnify the flowsheet canvas."),
+            "actionZoomOut": ("Zoom Out", "Zoom Out — Zoom out to inspect more of the flowsheet."),
+            "actionResetZoom": ("Reset", "Reset Zoom — Restore default canvas scale and framing."),
+            "actionEquationOriented": ("EQ", "EQ Solver — Run equation-oriented simulation calculations."),
+            "actionSequentialMode": ("SQ", "SQ Solver — Run sequential-modular simulation calculations."),
+            "actionTerminate": ("Stop", "Stop / Terminate — Halt an active simulation run."),
+            "actionSelectCompounds": ("Compounds", "Compound Selector — Search, filter, and add chemical compounds."),
+            "actionViewComponentSelector": ("Components", "Components Panel — Toggle the unit-operations dock."),
+            "actionViewMessageBrowser": ("Messages", "Message Browser — Toggle the simulation log dock."),
+            "actionBinaryPhaseEnvelope": ("Phase Env.", "Binary Phase Envelope — Plot VLE/phase envelope for selected compounds."),
+        }
+
+        for tb in self.findChildren(QToolBar):
+            tb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            for act in tb.actions():
+                name = act.objectName() or ""
+                if name in action_meta:
+                    label, tip = action_meta[name]
+                    if label not in ("EQ", "SQ"):
+                        act.setText(label)
+                    act.setToolTip(tip)
+                    act.setStatusTip(tip)
+                elif act.text() and not act.toolTip():
+                    act.setToolTip(f"{act.text()} — Execute {act.text().lower()} action.")
+
+                btn = tb.widgetForAction(act)
+                if btn is not None:
+                    if name in action_meta:
+                        _, tip = action_meta[name]
+                        btn.setToolTip(tip)
+                    elif act.toolTip():
+                        btn.setToolTip(act.toolTip())
+
+    def _apply_component_dock_spacing(self):
+        dock = getattr(self, "dockWidget", None)
+        if dock is None:
+            return
+        dock.setMinimumWidth(268)
+        widget = dock.widget()
+        if widget is not None:
+            layout = widget.layout()
+            if layout is not None:
+                layout.setContentsMargins(4, 4, 6, 10)
+                layout.setSpacing(3)
+            for area in widget.findChildren(QScrollArea):
+                area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+                area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+
     def _build_component_selector(self):
+        self._apply_component_dock_spacing()
         """Rebuild the Component Selector dock with collapse/expand toggle."""
         ACCENT       = '#0a84ff'
         ACCENT_LIGHT = '#3d9fff'
@@ -273,8 +358,8 @@ class MainApp(QMainWindow,ui):
         BTN_BORDER   = '#e0e0e0'
         TEXT         = '#333333'
         ICON_SIZE    = 30
-        BTN_HEIGHT   = 50
-        HEADER_HEIGHT = 30
+        BTN_HEIGHT   = 44
+        HEADER_HEIGHT = 26
 
         icons_base = os.path.join(parentPath, 'resources', 'base', 'icons')
 
@@ -472,7 +557,7 @@ class MainApp(QMainWindow,ui):
     def _toggle_component_panel(self):
         """Collapse to icon-only (48px) or expand to full text (240px)."""
         COLLAPSED_W = 48
-        EXPANDED_W  = 240
+        EXPANDED_W  = 268
 
         if not self._panel_collapsed:
             # ── Collapse ──
@@ -496,13 +581,13 @@ class MainApp(QMainWindow,ui):
             self._panel_toggle_btn.setToolTip('Collapse panel')
             # Set to target width then unlock so the user can still resize
             self.dockWidget.setFixedWidth(EXPANDED_W)
-            self.dockWidget.setMinimumWidth(240)
+            self.dockWidget.setMinimumWidth(268)
             self.dockWidget.setMaximumWidth(524287)
             self._panel_collapsed = False
 
     def _apply_initial_layout(self):
         # Unlock the dock from its startup fixed width so the user can resize it.
-        self.dockWidget.setMinimumWidth(240)
+        self.dockWidget.setMinimumWidth(268)
         self.dockWidget.setMaximumWidth(524287)
         # Message Browser: ~120px tall
         self.resizeDocks([self.dockWidget_2], [120], Qt.Vertical)
@@ -651,7 +736,7 @@ class MainApp(QMainWindow,ui):
     '''
     def current_time(self):
         now = datetime.datetime.now()
-        time = str(now.hour) + ":" + str(now.minute) + ":" +str(now.second)
+        time = now.strftime("%H:%M:%S")
         return time
 
     '''
@@ -775,11 +860,18 @@ class MainApp(QMainWindow,ui):
         if not isinstance(pos, QPointF):
             pos = None
 
-        # --- Step 1: Check compound selection ---
+        # --- Step 1: Check compound selection (sync with selector state if needed) ---
+        selected_ui = getattr(self.comp, "selected_names_list", []) or []
+        if not self.comp.is_compound_selected() and selected_ui:
+            compound_selected[:] = [
+                n if n.endswith("(chemsep)") else f"{n}(chemsep)" for n in selected_ui
+            ]
         if not self.comp.is_compound_selected():
             print("[DEBUG] No compounds selected.")
             QMessageBox.about(self, 'Important', "Please Select Compounds first")
             self.comp.show()
+            self.comp.raise_()
+            self.comp.activateWindow()
             return
 
         self.type = unit_operation_type

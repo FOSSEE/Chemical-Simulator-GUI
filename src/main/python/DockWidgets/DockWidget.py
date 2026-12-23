@@ -93,8 +93,9 @@ class BaseDockWidget(QDockWidget):
 
             screen = QApplication.primaryScreen().availableGeometry()
 
+            min_w = max(250, self.minimumWidth())
             desired_w = min(
-                max(250, hint.width() + 30),
+                max(min_w, hint.width() + 40),
                 int(screen.width() * 0.4)
             )
 
@@ -244,6 +245,8 @@ class BaseDockWidget(QDockWidget):
                 )
 
                 btn = QPushButton("Disconnect")
+                btn.setMinimumWidth(88)
+                btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
                 btn.setEnabled(connected)
 
                 btn.clicked.connect(
@@ -254,9 +257,12 @@ class BaseDockWidget(QDockWidget):
                         ) if l is not None else None
                 )
 
+                combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
                 row = QHBoxLayout()
-                row.addWidget(combo)
-                row.addWidget(btn)
+                row.setContentsMargins(0, 2, 4, 2)
+                row.setSpacing(6)
+                row.addWidget(combo, 1)
+                row.addWidget(btn, 0)
 
                 layout.addRow(f"{label} {i}:", row)
 
