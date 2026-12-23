@@ -201,21 +201,21 @@ class DockWidgetDistillationColumn(BaseDockWidget, ui_dialog):
                 temp = i + 1
             self.dict.append(self.input_dict[temp+1].currentText())
             # print(temp+1)
-            self.dict.append(int(self.input_dict[temp+2].text()))
+            self.dict.append(float(self.input_dict[temp+2].text()))
             #print(temp+2)
             self.dict.append(self.input_dict[temp+3].currentText())
             #print(temp+3)
             self.dict.append(self.input_dict[temp+4].currentText())
             #print(temp+4)
-            self.dict.append(int(self.input_dict[temp+5].text()))
+            self.dict.append(float(self.input_dict[temp+5].text()))
             #print(temp+5)
-            self.dict.append(int(self.input_dict[temp+6].text()))
+            self.dict.append(float(self.input_dict[temp+6].text()))
             #print(temp+6)
             self.dict.append(self.input_dict[temp+7].currentText())
             #print(temp+7)
             self.dict.append(self.input_dict[temp+8].currentText())
             #print(temp+8)
-            self.dict.append(int(self.input_dict[temp+9].text()))
+            self.dict.append(float(self.input_dict[temp+9].text()))
             #print(temp+9)
             self.dict.append(self.input_dict[temp+10].currentText())
             #print(temp + 10)
@@ -233,7 +233,7 @@ class DockWidgetDistillationColumn(BaseDockWidget, ui_dialog):
             
         except Exception as e:
             print(f"[UI] Submit failed for {self.name}: {e}")
-            print(e)
+            QMessageBox.warning(self, "Invalid Input", f"Failed to submit parameters for {self.name}:\n{e}")
 
     def showStagewiseResults(self):
         self.stage_res_table.show()
@@ -410,11 +410,11 @@ class DockWidgetDistillationColumn(BaseDockWidget, ui_dialog):
                 for j in range(Nc):
                     x_pc_table.setItem(
                         i, 2*j,
-                        QTableWidgetItem(format_result(Stages_x_pc[i][j][1]))
+                        QTableWidgetItem(format_result(Stages_x_pc[i][j][2]))
                     )
                     x_pc_table.setItem(
                         i, 2*j + 1,
-                        QTableWidgetItem(format_result(Stages_x_pc[i][j][2]))
+                        QTableWidgetItem(format_result(Stages_x_pc[i][j][1]))
                     )
 
             for t in tables:
