@@ -95,7 +95,7 @@ class BaseDockWidget(QDockWidget):
 
             min_w = max(250, self.minimumWidth())
             desired_w = min(
-                max(min_w, hint.width() + 40),
+                max(min_w, hint.width() + 30),
                 int(screen.width() * 0.4)
             )
 

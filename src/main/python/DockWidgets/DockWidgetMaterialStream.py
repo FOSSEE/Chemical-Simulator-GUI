@@ -657,7 +657,7 @@ class DockWidgetMaterialStream(BaseDockWidget, ui_dialog):
 
             row_pos = table.rowCount()
             table.insertRow(row_pos)
-            table.setItem(row_pos, 0, QTableWidgetItem(_strip_chemsep_suffix(compound)))
+            table.setItem(row_pos, 0, QTableWidgetItem(str(compound)))
             table.setItem(row_pos, 1, QTableWidgetItem(format_result(value)))
 
             if show_unit:

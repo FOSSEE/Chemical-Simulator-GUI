@@ -250,7 +250,7 @@ class MainApp(QMainWindow,ui):
         self.addDockWidget(Qt.RightDockWidgetArea, self.dockWidget)
         # Pin dock width AFTER addDockWidget — this is the only point where it sticks.
         # setFixedWidth before addDockWidget gets overridden by Qt's layout engine.
-        self.dockWidget.setFixedWidth(268)
+        self.dockWidget.setFixedWidth(240)
         self.addDockWidget(Qt.BottomDockWidgetArea, self.dockWidget_2)
 
         # Set initial dock sizes after the window has been shown
@@ -336,7 +336,7 @@ class MainApp(QMainWindow,ui):
         dock = getattr(self, "dockWidget", None)
         if dock is None:
             return
-        dock.setMinimumWidth(268)
+        dock.setMinimumWidth(240)
         widget = dock.widget()
         if widget is not None:
             layout = widget.layout()
@@ -581,13 +581,13 @@ class MainApp(QMainWindow,ui):
             self._panel_toggle_btn.setToolTip('Collapse panel')
             # Set to target width then unlock so the user can still resize
             self.dockWidget.setFixedWidth(EXPANDED_W)
-            self.dockWidget.setMinimumWidth(268)
+            self.dockWidget.setMinimumWidth(240)
             self.dockWidget.setMaximumWidth(524287)
             self._panel_collapsed = False
 
     def _apply_initial_layout(self):
         # Unlock the dock from its startup fixed width so the user can resize it.
-        self.dockWidget.setMinimumWidth(268)
+        self.dockWidget.setMinimumWidth(240)
         self.dockWidget.setMaximumWidth(524287)
         # Message Browser: ~120px tall
         self.resizeDocks([self.dockWidget_2], [120], Qt.Vertical)
