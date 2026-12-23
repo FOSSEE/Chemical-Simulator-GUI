@@ -68,7 +68,8 @@ equation
   for i in 1:Nc loop
     F_pc[:, i] = x_pc[:, i] .* F_p[:];
   end for;
-  if P >= Pbubl then
+  // Small relative deadband prevents zero-crossing event chatter at P == Pbubl (e.g. condenser/reboiler outlets).
+  if P >= Pbubl * (1 - 1e-6) then
 //below bubble point region
     xm_pc[3, :] = zeros(Nc);
     Fm_pc[1, :] = xm_pc[1, :] .* Fm_p[1];
@@ -118,7 +119,8 @@ equation
   Pbubl = sum(gmabubl_c[:] .* x_pc[1, :] .* exp(C[:].VP[2] + C[:].VP[3] / T_safe + C[:].VP[4] * log(T_safe) + C[:].VP[5] .* T_safe .^ C[:].VP[6]) ./ philiqbubl_c[:]);
 //Dew point calculation
   Pdew = 1 / noEvent(max(sum(x_pc[1, :] ./ (gmadew_c[:] .* exp(C[:].VP[2] + C[:].VP[3] / T_safe + C[:].VP[4] * log(T_safe) + C[:].VP[5] .* T_safe .^ C[:].VP[6])) .* phivapdew_c[:]), 1e-12));
-  if P >= Pbubl then
+  // Small relative deadband prevents zero-crossing event chatter at P == Pbubl (e.g. condenser/reboiler outlets).
+  if P >= Pbubl * (1 - 1e-6) then
 //below bubble point region
     x_pc[3, :] = zeros(Nc);
 //    sum(x_pc[2, :]) = 1;
