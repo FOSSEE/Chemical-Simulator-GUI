@@ -14,7 +14,7 @@ from PyQt5.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QFileDialog, QMessageBox, QGraphicsDropShadowEffect
 )
-from PyQt5.QtGui import QPainter, QPen, QPainterPath
+from PyQt5.QtGui import QPainter, QPen, QPainterPath, QIcon
 from PyQt5.QtWidgets import QGraphicsView
 from PyQt5.QtGui import QFont, QPalette, QColor, QLinearGradient, QBrush
 from PyQt5.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve, QPointF, QRectF
@@ -40,6 +40,13 @@ class LandingPage(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Chemical Simulator GUI")
+
+        icon_path = os.path.join(os.path.dirname(__file__), "..", "ui", "icons", "app_icon.png")
+        ico_path = os.path.join(os.path.dirname(__file__), "..", "ui", "icons", "app_icon.ico")
+        if os.path.exists(icon_path):
+            self.setWindowIcon(QIcon(icon_path))
+        elif os.path.exists(ico_path):
+            self.setWindowIcon(QIcon(ico_path))
         
         # Window type instead of full screen (comment down if u want full screen)
         self.resize(1280, 800)
@@ -58,14 +65,60 @@ class LandingPage(QWidget):
         # Start background preload once the window is ready
         QTimer.singleShot(500, self.preload_main_window)
 
+
+    def _draw_chemistry_doodles(self, painter):
+        pen = QPen(QColor(160, 190, 218, 48), 1.6)
+        painter.setPen(pen)
+        painter.setBrush(Qt.NoBrush)
+        w, h = self.width(), self.height()
+
+        # Top-left benzene-like hexagon
+        cx, cy, r = w * 0.14, h * 0.22, 26
+        poly = QPainterPath()
+        for i in range(6):
+            import math
+            ang = math.radians(i * 60)
+            px, py = cx + r * math.cos(ang), cy + r * math.sin(ang)
+            if i == 0:
+                poly.moveTo(px, py)
+            else:
+                poly.lineTo(px, py)
+        poly.closeSubpath()
+        painter.drawPath(poly)
+
+        # Top-right Erlenmeyer flask outline
+        fx, fy = w * 0.84, h * 0.21
+        flask = QPainterPath()
+        flask.moveTo(fx - 7, fy - 24); flask.lineTo(fx + 7, fy - 24)
+        flask.moveTo(fx, fy - 24); flask.lineTo(fx, fy - 8)
+        flask.lineTo(fx - 20, fy + 22); flask.lineTo(fx + 20, fy + 22); flask.closeSubpath()
+        painter.drawPath(flask)
+
+        # Bottom-left atom orbits
+        ax, ay = w * 0.20, h * 0.72
+        for rot in (0, 60, -60):
+            painter.save()
+            painter.translate(ax, ay)
+            painter.rotate(rot)
+            painter.drawEllipse(-26, -10, 52, 20)
+            painter.restore()
+
+        # Bottom-right bond pair
+        bx, by = w * 0.80, h * 0.72
+        painter.drawEllipse(int(bx - 16), int(by - 6), 12, 12)
+        painter.drawEllipse(int(bx + 6), int(by - 6), 12, 12)
+        painter.drawLine(int(bx - 4), int(by), int(bx + 6), int(by))
+
     def paintEvent(self, event):
+        self._draw_chemistry_doodles(painter)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
 
         # bg colour 
         gradient = QLinearGradient(0, 0, self.width(), self.height())
-        gradient.setColorAt(0.0, QColor("#0f172a"))  # Slate 900
-        gradient.setColorAt(1.0, QColor("#1e293b"))  # Slate 800
+        gradient.setColorAt(0.0, QColor("#211410"))  # Deep Cocoa
+        gradient.setColorAt(0.55, QColor("#34211B"))  # Schokobraun
+        gradient.setColorAt(1.0, QColor("#493938"))  # Warm Slate Cocoa
         painter.fillRect(self.rect(), QBrush(gradient))
 
         # grid design
@@ -112,7 +165,7 @@ class LandingPage(QWidget):
         subtitle = QLabel("Empowering learning and research in chemical processes")
         subtitle.setFont(QFont("Segoe UI Light", 22))
         subtitle.setAlignment(Qt.AlignCenter)
-        subtitle.setStyleSheet("color: #cbd5e1; background: transparent; margin-bottom: 30px;")
+        subtitle.setStyleSheet("color: #DCE7F2; background: transparent; margin-bottom: 30px;")
         main_layout.addWidget(subtitle)
 
         # 🚀 Glassmorphic Buttons
@@ -126,13 +179,15 @@ class LandingPage(QWidget):
         for text, icon_type, action in button_names:
             btn = GlassButton(text, icon_type, self)
             main_layout.addWidget(btn, alignment=Qt.AlignHCenter)
+            if icon_type == "exit":
+                main_layout.addSpacing(10)
             btn.clicked.connect(action)
 
         # 🌿 Footer
         footer = QLabel("Open-source process simulator for education & research")
         footer.setFont(QFont("Segoe UI", 12))
         footer.setAlignment(Qt.AlignCenter)
-        footer.setStyleSheet("color: #64748b; background: transparent; margin-top: 40px;")
+        footer.setStyleSheet("color: #CBD5E1; background: transparent; margin-top: 40px;")
         main_layout.addWidget(footer)
 
         # 🌸 Fade-in Animation
